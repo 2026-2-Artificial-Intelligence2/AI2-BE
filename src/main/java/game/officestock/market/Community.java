@@ -15,13 +15,13 @@ import java.util.random.RandomGenerator;
  * 글은 미리 만든 문구 덱({@link CommunityDeck})에서 고르므로 플레이 중 비용이 없다. 같은 방이면 모두에게 같은 글이 보인다.
  *
  * 글이 오르는 때:
- * - 급등·급락: 30초 사이 ±4%(레버리지 종목은 배수만큼 더 크게) 넘게 움직이면 1~2개. 같은 종목·방향은 40초에 한 번.
- * - 속보: 호재·악재에 따라 1~3개(가장 크게 움직인 종목 하나).
+ * - 급등·급락: 30초 사이 ±4%(레버리지 종목은 배수만큼 더 크게) 넘게 움직이면 1~2개. 같은 종목·방향은 30초에 한 번.
+ * - 속보: 호재·악재에 따라 2~3개(가장 크게 움직인 종목 하나).
  * - 찌라시: 1~2개.
- * - 큰 거래: 풀 주식의 1% 넘게(풀 3억이면 약 300만 원어치) 한 번에 사고팔면 1개. 같은 종목은 30초에 한 번.
+ * - 큰 거래: 풀 주식의 1% 넘게(풀 3억이면 약 300만 원어치) 한 번에 사고팔면 1개. 같은 종목은 25초에 한 번.
  * - 장 마감 구간에 들어서면 2개.
- * - 그 밖에 20초 넘게 조용하면 잡담 1개(20~35초 간격).
- * 화면이 따라 읽을 수 있게 글과 글 사이는 적어도 5초 띄운다. 밀린 글이 25초 넘게 기다리면 버린다(이미 지난 이야기다).
+ * - 그 밖에 14초 넘게 조용하면 잡담 1개(14~24초 간격).
+ * 화면이 따라 읽을 수 있게 글과 글 사이는 적어도 3초 띄운다. 밀린 글이 25초 넘게 기다리면 버린다(이미 지난 이야기다).
  */
 public final class Community {
     /** @param second 댓글이 달리는 판 경과 초. 화면은 이 시각이 지나야 보여 준다. */
@@ -38,12 +38,12 @@ public final class Community {
     static final int CAST_SIZE = 18;
     static final int WINDOW_SECONDS = 30;
     static final double SWING_PERCENT = 4;
-    static final long SWING_COOLDOWN_SECONDS = 40;
+    static final long SWING_COOLDOWN_SECONDS = 30;
     static final double BIG_TRADE_SHARE = 0.01;
-    static final long BIG_TRADE_COOLDOWN_SECONDS = 30;
-    static final long QUIET_SECONDS = 20;
+    static final long BIG_TRADE_COOLDOWN_SECONDS = 25;
+    static final long QUIET_SECONDS = 14;
     /** 글과 글 사이 최소 간격(초). */
-    static final long MIN_GAP_SECONDS = 5;
+    static final long MIN_GAP_SECONDS = 3;
     /** 이보다 오래 밀린 글은 버린다. */
     static final long STALE_SECONDS = 25;
     /** 보관하는 글 수. 다시 접속하면 이만큼 받는다. */
@@ -99,7 +99,7 @@ public final class Community {
     void onNews(Map<String, Integer> moves, long now) {
         moves.entrySet().stream().sorted((a, b) -> Integer.compare(Math.abs(b.getValue()), Math.abs(a.getValue())))
                 .limit(1).forEach(move -> {
-                    int count = 1 + random.nextInt(3);
+                    int count = 2 + random.nextInt(2);
                     for (int i = 0; i < count; i++) {
                         schedule(now + 1 + random.nextInt(10), move.getValue() >= 0 ? "newsGood" : "newsBad",
                                 move.getKey(), 0);
@@ -191,7 +191,7 @@ public final class Community {
         posts.add(new Post(lastNumber() + 1, now, author.name(), symbol, text, tone, likes, List.copyOf(replies)));
         if (posts.size() > KEEP) posts.removeFirst();
         lastPostSecond = now;
-        nextIdleSecond = now + 20 + random.nextInt(16);
+        nextIdleSecond = now + 14 + random.nextInt(11);
     }
 
     /** 최근 30개 안에 쓴 문구는 되도록 피한다. */

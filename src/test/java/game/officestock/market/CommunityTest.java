@@ -47,8 +47,8 @@ class CommunityTest {
     void 조용하면_잡담이_가끔_오른다() {
         var c = community(1);
         run(c, 0, 180, Map.of("MINT", 10_000L, "MOON", 20_000L), false);
-        // 20초 넘게 조용하면 20~35초 간격으로: 3분에 5~8개쯤.
-        assertThat(c.posts()).hasSizeBetween(4, 9);
+        // 14초 넘게 조용하면 14~24초 간격으로: 3분에 7~12개쯤.
+        assertThat(c.posts()).hasSizeBetween(6, 13);
         assertThat(c.posts()).allSatisfy(p -> {
             assertThat(p.text()).doesNotContain("{name}", "{pct}");
             assertThat(p.tone()).isEqualTo("none");
@@ -85,7 +85,7 @@ class CommunityTest {
     }
 
     @Test
-    void 큰_거래만_글이_되고_글_사이는_5초_넘게_띄운다() {
+    void 큰_거래만_글이_되고_글_사이는_3초_넘게_띄운다() {
         var c = community(4);
         c.onTrade("MINT", 100, 100_000, true, 0);        // 0.1%: 조용히 지나간다
         c.onTrade("MOON", 5_000, 100_000, false, 0);     // 5%: 글 하나
