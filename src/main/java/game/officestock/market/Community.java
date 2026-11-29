@@ -192,13 +192,19 @@ public final class Community {
         boolean hot = !tone.equals("none");
         int likes = hot ? 3 + random.nextInt(58) : random.nextInt(21);
         var replies = new ArrayList<Reply>();
-        int replyCount = random.nextDouble() < (hot ? 0.7 : 0.35) ? 1 + random.nextInt(hot ? 3 : 2) : 0;
+        // 댓글: 시세가 움직일 때 글은 90%가 2~5개, 잡담은 60%가 1~3개. 한 글에 같은 댓글은 두 번 달리지 않는다.
+        int replyCount = random.nextDouble() < (hot ? 0.9 : 0.6) ? (hot ? 2 + random.nextInt(4) : 1 + random.nextInt(3)) : 0;
         long at = now;
+        var used = new java.util.HashSet<String>();
         for (int i = 0; i < replyCount; i++) {
-            at += 2 + random.nextInt(8);
+            at += 2 + random.nextInt(7);
             var pool = random.nextDouble() < 0.6 && hot ? deck.replies().get(tone) : deck.replies().get("any");
+            var fresh = pool.stream().filter(candidate -> !used.contains(candidate)).toList();
+            if (fresh.isEmpty()) break;
+            String reply = pick(fresh);
+            used.add(reply);
             var replier = pick(cast.stream().filter(a -> !a.equals(author)).toList());
-            replies.add(new Reply(replier.name(), pick(pool), at));
+            replies.add(new Reply(replier.name(), reply, at));
         }
         posts.add(new Post(lastNumber() + 1, now, author.name(), symbol, text, tone, likes, List.copyOf(replies)));
         if (posts.size() > KEEP) posts.removeFirst();
