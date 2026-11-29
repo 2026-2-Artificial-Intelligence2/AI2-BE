@@ -18,7 +18,7 @@ import java.util.random.RandomGenerator;
  * - 급등·급락: 30초 사이 ±4%(레버리지 종목은 배수만큼 더 크게) 넘게 움직이면 1~2개. 같은 종목·방향은 40초에 한 번.
  * - 속보: 호재·악재에 따라 1~3개(가장 크게 움직인 종목 하나).
  * - 찌라시: 1~2개.
- * - 큰 거래: 풀 주식의 3% 넘게 한 번에 사고팔면 1개. 같은 종목은 30초에 한 번.
+ * - 큰 거래: 풀 주식의 1% 넘게(풀 3억이면 약 300만 원어치) 한 번에 사고팔면 1개. 같은 종목은 30초에 한 번.
  * - 장 마감 구간에 들어서면 2개.
  * - 그 밖에 20초 넘게 조용하면 잡담 1개(20~35초 간격).
  * 화면이 따라 읽을 수 있게 글과 글 사이는 적어도 5초 띄운다. 밀린 글이 25초 넘게 기다리면 버린다(이미 지난 이야기다).
@@ -39,7 +39,7 @@ public final class Community {
     static final int WINDOW_SECONDS = 30;
     static final double SWING_PERCENT = 4;
     static final long SWING_COOLDOWN_SECONDS = 40;
-    static final double BIG_TRADE_SHARE = 0.03;
+    static final double BIG_TRADE_SHARE = 0.01;
     static final long BIG_TRADE_COOLDOWN_SECONDS = 30;
     static final long QUIET_SECONDS = 20;
     /** 글과 글 사이 최소 간격(초). */

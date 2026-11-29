@@ -137,6 +137,18 @@ public record StockCatalog(List<Stock> stocks) {
                 .filter(s -> chosen.contains(s.derived() ? s.underlying() : s.id())).toList());
     }
 
+    /**
+     * 풀 깊이를 multiplier배로 늘린 종목 목록(풀 주식 수만 늘고 시작가는 그대로). 깊을수록 같은 주문에 가격이 덜 밀린다.
+     * 뉴스·찌라시·세력·부장님 매매의 가격 움직임은 비율로 정해지므로 깊이와 상관없다.
+     */
+    public StockCatalog deepened(int multiplier) {
+        if (multiplier < 1) throw new IllegalArgumentException("풀 깊이 배수는 1 이상이어야 합니다.");
+        if (multiplier == 1) return this;
+        return new StockCatalog(stocks.stream().map(s -> new Stock(s.id(), s.name(), s.startPriceWon(),
+                Math.multiplyExact(s.poolShares(), (long) multiplier), s.volatilityPerSecond(), s.story(), s.underlying(),
+                s.leverage(), s.sector())).toList());
+    }
+
     private static IllegalArgumentException invalid(String message) {
         return new IllegalArgumentException("stocks.json: " + message);
     }

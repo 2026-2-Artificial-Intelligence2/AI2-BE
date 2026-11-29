@@ -93,6 +93,8 @@ public class LobbySocket extends TextWebSocketHandler {
     private final game.officestock.market.CommunityDeck communityDeck;
     /** 한 판에 상장하는 일반 종목 수. 0이면 전부. */
     private final int stocksPerGame;
+    /** 풀 깊이 배수(stocks.json의 풀 주식 수에 곱한다). 클수록 내 주문에 가격이 덜 밀린다. */
+    private final int marketDepth;
     /** 음성 연결에 쓸 STUN·TURN 서버 목록(브라우저 RTCPeerConnection의 iceServers 그대로). */
     private final com.fasterxml.jackson.databind.JsonNode voiceIceServers;
     private final ProfileService profiles;
@@ -113,6 +115,7 @@ public class LobbySocket extends TextWebSocketHandler {
             @Value("${game.margin-interest-bps-per-minute}") int marginInterestBpsPerMinute,
             @Value("${game.margin-maintenance-percent}") int marginMaintenancePercent,
             @Value("${game.stocks-per-game:12}") int stocksPerGame,
+            @Value("${game.market-depth:3}") int marketDepth,
             @Value("${VOICE_ICE_SERVERS:${game.voice-ice-servers}}") String voiceIceServers) {
         if (startingCashWon < 0 || workRewardWon <= 0 || sessionSeconds <= 0) {
             throw new IllegalArgumentException("시작 자금, 업무 수당, 근무 시간 설정을 확인하세요.");
@@ -138,6 +141,8 @@ public class LobbySocket extends TextWebSocketHandler {
         this.news = news;
         if (stocksPerGame < 0) throw new IllegalArgumentException("한 판 상장 종목 수를 확인하세요.");
         this.stocksPerGame = stocksPerGame;
+        if (marketDepth < 1 || marketDepth > 20) throw new IllegalArgumentException("풀 깊이 배수(game.market-depth)를 확인하세요.");
+        this.marketDepth = marketDepth;
         this.voiceIceServers = parseIceServers(json, voiceIceServers);
         this.profiles = profiles;
         this.results = results;
@@ -1390,8 +1395,9 @@ public class LobbySocket extends TextWebSocketHandler {
     /** 판마다 상장 종목을 새로 뽑고, 뉴스 덱도 그 종목에 맞춘다. */
     private Market newMarket(long seconds, boolean solo) {
         var random = new SplittableRandom();
-        var listed = catalog.pick(stocksPerGame, random);
-        var market = new Market(listed, listed == catalog ? news : news.restrictTo(listed), random, seconds, solo);
+        var picked = catalog.pick(stocksPerGame, random);
+        var listed = picked.deepened(marketDepth);
+        var market = new Market(listed, picked == catalog ? news : news.restrictTo(picked), random, seconds, solo);
         market.attachCommunity(new game.officestock.market.Community(communityDeck, listed, random));
         return market;
     }
