@@ -795,8 +795,9 @@ public class LobbySocket extends TextWebSocketHandler {
                 : (limit ? "지정가 " : "") + (leverage > 1 ? "신용 " + leverage + "배 " : "") + (buying ? "매수" : "매도");
         long second = lobby.tick * Market.TICK_SECONDS;
         lobby.trades.add(buying
-                ? new Settlement.TradeRecord(second, lobby.labels.get(player), symbol, side, quantity, amount)
-                : Settlement.TradeRecord.sold(second, lobby.labels.get(player), symbol, side, quantity, amount, soldCost));
+                ? new Settlement.TradeRecord(second, lobby.labels.get(player), symbol, side, quantity, amount, fill.feeWon())
+                : Settlement.TradeRecord.sold(second, lobby.labels.get(player), symbol, side, quantity, amount,
+                        fill.feeWon(), soldCost));
         var client = lobby.clients.get(player);
         if (client != null) {
             sendDesk(client, desk);
@@ -1079,9 +1080,10 @@ public class LobbySocket extends TextWebSocketHandler {
             lobby.market.recordTrade(trade.symbol(), trade.spotBeforeWon(), trade.quantity());
             long second = lobby.tick * Market.TICK_SECONDS;
             lobby.trades.add(trade.buy()
-                    ? new Settlement.TradeRecord(second, Boss.LABEL, trade.symbol(), "매수", trade.quantity(), trade.amountWon())
+                    ? new Settlement.TradeRecord(second, Boss.LABEL, trade.symbol(), "매수", trade.quantity(), trade.amountWon(),
+                            trade.feeWon())
                     : Settlement.TradeRecord.sold(second, Boss.LABEL, trade.symbol(), "매도", trade.quantity(),
-                            trade.amountWon(), trade.costWon()));
+                            trade.amountWon(), trade.feeWon(), trade.costWon()));
             boss.say(decision.line() != null ? decision.line() : boss.defaultLine(trade, boss.mood(lobby.market)), lobby.tick);
         }
     }
