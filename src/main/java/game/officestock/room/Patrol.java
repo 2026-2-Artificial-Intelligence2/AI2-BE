@@ -89,6 +89,10 @@ final class Patrol {
         long loudSinceMillis = -1;
         /** 크게 떠들다가 조용해진 시각(ms). -1이면 아직 떠드는 중이거나 조용하다. */
         long quietSinceMillis = -1;
+        /** 의자 춤을 추는 중인가(3D에서 스페이스바를 누르고 있다). */
+        boolean dancing;
+        /** 들키지 않고 이어서 춘 초. DANCE_SECONDS_PER_WAIVER가 되면 수수료 면제권 한 장. */
+        int danceSeconds;
 
         Seat(int stop) {
             this.stop = stop;
@@ -119,6 +123,32 @@ final class Patrol {
     private int direction;
     /** 이번 박자 발걸음의 시작·끝 지점. */
     private Point from = DESK, to = DESK;
+    /** 부장님이 보는 방향(x, z). 걸을 때는 걷는 방향, 점검할 때는 그 자리 쪽. 처음엔 자리에서 동쪽(직원들 쪽). */
+    private Point facing = new Point(1, 0);
+
+    // ── 의자 춤과 부장님 시선 ──
+    /** 들키지 않고 이만큼(초) 이어서 추면 수수료 면제권 한 장, 최대 MAX_WAIVERS장. */
+    static final int DANCE_SECONDS_PER_WAIVER = 3, MAX_WAIVERS = 2;
+    /** 춤추다 들키면 내는 벌금(원). 모아 둔 면제권도 잃고 주식 창 적발처럼 훈계받는다. */
+    static final long DANCE_FINE_WON = 30_000;
+    /** 걷거나 서 있는 부장님의 시야: 앞쪽 ±60°, 7m. 2m 안은 등 뒤라도 눈치챈다. */
+    static final double SIGHT_RANGE = 7, SIGHT_HALF_ANGLE_DEGREES = 60, NEAR_RANGE = 2;
+    /** 자리에 앉은 부장님은 평소 모니터만 보다가 10~22초마다 1초 예고 뒤 3초 동안 고개를 들어 사무실 전체를 본다. */
+    static final int GLANCE_MIN_SECONDS = 10, GLANCE_MAX_SECONDS = 22, GLANCE_LOOK_SECONDS = 3;
+
+    /** 자리에 앉은 부장님의 시선: 모니터(NONE), 곧 고개를 듦(WARN, 1초), 사무실을 봄(LOOK). */
+    enum Glance {
+        NONE, WARN, LOOK;
+
+        String id() {
+            return name().toLowerCase();
+        }
+    }
+
+    Glance glance = Glance.NONE;
+    private long nextGlanceSecond = -1;
+    /** 방금 춤추다 들킨 사람들. 방이 벌금을 매기고 비운다. */
+    final List<UUID> justCaughtDancing = new ArrayList<>();
     boolean walking;
     /** 자리에 앉아 있는가(순찰 사이, 점심 뒤 복귀). */
     boolean atDesk = true;
@@ -234,6 +264,80 @@ final class Patrol {
         from = start;
         to = end;
         walking = true;
+        if (start.x() != end.x() || start.z() != end.z()) facing = new Point(end.x() - start.x(), end.z() - start.z());
+    }
+
+    /** 매초: 자리에 앉아 있으면 고개 들기를 진행한다. 자리를 뜨면 다시 처음부터 잰다. */
+    void updateGlance(long second) {
+        if (away || !atDesk || walking) {
+            glance = Glance.NONE;
+            nextGlanceSecond = -1;
+            return;
+        }
+        if (nextGlanceSecond < 0) nextGlanceSecond = second + nextGlanceGap();
+        if (second < nextGlanceSecond - 1) glance = Glance.NONE;
+        else if (second < nextGlanceSecond) glance = Glance.WARN;
+        else if (second < nextGlanceSecond + GLANCE_LOOK_SECONDS) glance = Glance.LOOK;
+        else {
+            glance = Glance.NONE;
+            nextGlanceSecond = second + nextGlanceGap();
+        }
+    }
+
+    private int nextGlanceGap() {
+        return ThreadLocalRandom.current().nextInt(GLANCE_MIN_SECONDS, GLANCE_MAX_SECONDS + 1);
+    }
+
+    /** 부장님이 지금 이 자리를 볼 수 있는가. */
+    boolean sees(Seat seat) {
+        if (away) return false;
+        if (atDesk && !walking) return glance == Glance.LOOK;
+        var p = seat.listener.position();
+        double dx = p.x() - to.x(), dz = p.z() - to.z();
+        double distance = Math.hypot(dx, dz);
+        if (distance <= NEAR_RANGE) return true;
+        if (distance > SIGHT_RANGE) return false;
+        double length = Math.hypot(facing.x(), facing.z());
+        double cos = (dx * facing.x() + dz * facing.z()) / (distance * length);
+        return cos >= Math.cos(Math.toRadians(SIGHT_HALF_ANGLE_DEGREES));
+    }
+
+    /**
+     * 매초: 춤추는 사람을 본다. 들킨 사람은 춤이 멈추고 훈계(주식 창 적발과 같은 길이)를 받으며 justCaughtDancing에 오른다.
+     * 들키지 않은 사람은 춘 초가 쌓인다. @return 이번에 면제권 한 장만큼 채운 사람
+     */
+    List<UUID> watchDancers(long second, long beatTick) {
+        updateGlance(second);
+        var filled = new ArrayList<UUID>();
+        for (var e : seats.entrySet()) {
+            var seat = e.getValue();
+            if (!seat.dancing) {
+                seat.danceSeconds = 0;
+                continue;
+            }
+            if (seat.view == View.MEETING || !seat.present) {
+                seat.dancing = false;
+                seat.danceSeconds = 0;
+                continue;
+            }
+            if (sees(seat)) {
+                seat.dancing = false;
+                seat.danceSeconds = 0;
+                if (mood.forgivesOnce && forgiven.add(e.getKey())) {
+                    justForgiven.add(e.getKey());
+                } else {
+                    meeting(seat, beatTick, MARKET_MEETING_BEATS, "dance");
+                    justCalled.add(e.getKey());
+                    justCaughtDancing.add(e.getKey());
+                }
+                continue;
+            }
+            if (++seat.danceSeconds >= DANCE_SECONDS_PER_WAIVER) {
+                seat.danceSeconds = 0;
+                filled.add(e.getKey());
+            }
+        }
+        return filled;
     }
 
     /** 순찰 사이 쉬는 박자. 기분이 나쁠수록 짧고(자주 돈다), 좋을수록 길다. */
@@ -320,6 +424,10 @@ final class Patrol {
      */
     private void inspect(long tick) {
         Seat seat = seats.get(target);
+        if (seat != null) {
+            var p = seat.listener.position();
+            if (p.x() != to.x() || p.z() != to.z()) facing = new Point(p.x() - to.x(), p.z() - to.z());
+        }
         if (seat != null && seat.view.slacking()) {
             if (mood.forgivesOnce && forgiven.add(target)) {
                 justForgiven.add(target);
