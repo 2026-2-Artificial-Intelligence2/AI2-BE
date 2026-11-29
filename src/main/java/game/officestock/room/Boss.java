@@ -73,7 +73,7 @@ final class Boss {
 
     /** 실제로 체결된 부장님 매매. */
     /** @param costWon 매도면 판 주식의 원가(수익률 계산용), 매수면 0 */
-    record Trade(String symbol, boolean buy, long quantity, long amountWon, long spotBeforeWon, long costWon) {}
+    record Trade(String symbol, boolean buy, long quantity, long amountWon, long feeWon, long spotBeforeWon, long costWon) {}
 
     final PlayerWallet wallet;
     private final RandomGenerator random;
@@ -179,7 +179,7 @@ final class Boss {
         long cost = decision.buy() ? 0 : wallet.costOf(decision.symbol(), quantity);
         try {
             var fill = decision.buy() ? wallet.buy(decision.symbol(), pool, quantity) : wallet.sell(decision.symbol(), pool, quantity);
-            return new Trade(decision.symbol(), decision.buy(), quantity, fill.netWon(decision.buy()), spot, cost);
+            return new Trade(decision.symbol(), decision.buy(), quantity, fill.netWon(decision.buy()), fill.feeWon(), spot, cost);
         } catch (RuntimeException e) {
             return null;   // 현금이 모자라는 등: 이번 판단은 건너뛴다.
         }

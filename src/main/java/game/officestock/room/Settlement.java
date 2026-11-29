@@ -16,18 +16,19 @@ final class Settlement {
      * @param returnPercent 이 거래의 수익률(%), 소수 첫째 자리. 매도는 평균 매수가 대비 실현 수익률,
      *                      매수는 퇴근 때 시세로 판다고 칠 때의 수익률(정산 때 채운다). 모르면 null.
      * @param profitWon 같은 기준의 손익(원). 모르면 null.
+     * @param feeWon 이 거래에 낸 거래 비용(원). amountWon에 이미 들어 있다(매수는 더해졌고 매도는 빠졌다).
      */
     record TradeRecord(long second, String player, String symbol, String side,
-                       long quantity, long amountWon, Double returnPercent, Long profitWon) {
-        TradeRecord(long second, String player, String symbol, String side, long quantity, long amountWon) {
-            this(second, player, symbol, side, quantity, amountWon, null, null);
+                       long quantity, long amountWon, long feeWon, Double returnPercent, Long profitWon) {
+        TradeRecord(long second, String player, String symbol, String side, long quantity, long amountWon, long feeWon) {
+            this(second, player, symbol, side, quantity, amountWon, feeWon, null, null);
         }
 
         /** 받은 돈과 들인 돈으로 수익률·손익을 함께 채운다. */
         static TradeRecord sold(long second, String player, String symbol, String side, long quantity,
-                                long receivedWon, long costWon) {
+                                long receivedWon, long feeWon, long costWon) {
             Double percent = Settlement.returnPercent(receivedWon, costWon);
-            return new TradeRecord(second, player, symbol, side, quantity, receivedWon, percent,
+            return new TradeRecord(second, player, symbol, side, quantity, receivedWon, feeWon, percent,
                     percent == null ? null : receivedWon - costWon);
         }
 
@@ -37,7 +38,7 @@ final class Settlement {
 
         TradeRecord withReturn(long valueWon) {
             Double percent = Settlement.returnPercent(valueWon, amountWon);
-            return new TradeRecord(second, player, symbol, side, quantity, amountWon, percent,
+            return new TradeRecord(second, player, symbol, side, quantity, amountWon, feeWon, percent,
                     percent == null ? null : valueWon - amountWon);
         }
     }
