@@ -9,7 +9,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 의자 춤: 부장님 시선, 면제권, 벌금. */
+/** 춤: 부장님 시선, 면제권, 벌금. */
 class ChairDanceTest {
     private static Patrol seated(UUID player) {
         var patrol = new Patrol();

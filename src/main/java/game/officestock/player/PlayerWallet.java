@@ -52,7 +52,7 @@ public final class PlayerWallet {
         return feeBps;
     }
 
-    /** 수수료 면제권(의자 춤으로 받는다). 다음 매매 한 번의 수수료가 0원이 되고 한 장 줄어든다. */
+    /** 수수료 면제권(춤으로 받는다). 다음 매매 한 번의 수수료가 0원이 되고 한 장 줄어든다. */
     private int feeWaivers;
 
     public int feeWaivers() {

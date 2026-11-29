@@ -200,7 +200,7 @@ public class LobbySocket extends TextWebSocketHandler {
         int nextOrderId = 1;
         /** 이번 판에 익명 찌라시를 뿌린 사람과 내용. 퇴근 결과에서 공개한다. */
         final List<Leak> leaks = new ArrayList<>();
-        /** 시세 틱 동안 잔고가 바뀐 사람(의자 춤 벌금). 틱 끝에 책상 정보를 다시 보낸다. */
+        /** 시세 틱 동안 잔고가 바뀐 사람(춤 벌금). 틱 끝에 책상 정보를 다시 보낸다. */
         final List<UUID> deskChanged = new ArrayList<>();
         /** 사람마다 토론방 글을 몇 번까지 보냈는지. 다시 접속하면 지워서 처음부터 보낸다. */
         final Map<UUID, Integer> postsSent = new HashMap<>();
@@ -292,7 +292,7 @@ public class LobbySocket extends TextWebSocketHandler {
             "messenger", "%s 님이 메신저를 하다 부장님께 불려 갔어요.",
             "idle", "%s 님이 일을 안 해서 부장님께 불려 갔어요.",
             "mood", "%s 님이 기분 나쁜 부장님께 괜히 불려 갔어요.",
-            "dance", "%s 님이 의자 춤을 추다 부장님께 걸렸어요.");
+            "dance", "%s 님이 춤을 추다 부장님께 걸렸어요.");
 
     private record Leak(String player, int newsNumber, String text) {}
 
@@ -1074,7 +1074,7 @@ public class LobbySocket extends TextWebSocketHandler {
     }
 
     /**
-     * 의자 춤: 매초 부장님 시선으로 춤추는 사람을 본다. 들키지 않고 3초 이어서 추면 수수료 면제권(최대 2장),
+     * 춤: 매초 부장님 시선으로 춤추는 사람을 본다. 들키지 않고 3초 이어서 추면 수수료 면제권(최대 2장),
      * 들키면 벌금 3만 원(현금에서, 모자라면 있는 만큼)과 면제권을 잃고 훈계받는다. 점심시간에는 부장님이 없어 안전하다.
      */
     private void watchDancers(Lobby lobby) {
@@ -1090,7 +1090,7 @@ public class LobbySocket extends TextWebSocketHandler {
             desk.wallet().clearFeeWaivers();
             long paid = desk.wallet().penalize(Patrol.DANCE_FINE_WON);
             lobby.deskChanged.add(player);
-            log.info("방 {} {} 의자 춤 적발, 벌금 {}원", lobby.logName(), lobby.labels.get(player), paid);
+            log.info("방 {} {} 춤 적발, 벌금 {}원", lobby.logName(), lobby.labels.get(player), paid);
         }
         patrol.justCaughtDancing.clear();
     }
