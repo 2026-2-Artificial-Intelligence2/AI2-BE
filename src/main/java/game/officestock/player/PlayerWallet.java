@@ -52,6 +52,41 @@ public final class PlayerWallet {
         return feeBps;
     }
 
+    /** 수수료 면제권(의자 춤으로 받는다). 다음 매매 한 번의 수수료가 0원이 되고 한 장 줄어든다. */
+    private int feeWaivers;
+
+    public int feeWaivers() {
+        return feeWaivers;
+    }
+
+    /** 면제권을 한 장 더한다(최대 max장). @return 더했으면 true */
+    public boolean addFeeWaiver(int max) {
+        if (feeWaivers >= max) return false;
+        feeWaivers++;
+        return true;
+    }
+
+    public void clearFeeWaivers() {
+        feeWaivers = 0;
+    }
+
+    /** 이번 매매에 붙을 수수료: 면제권이 있으면 0원. */
+    private long feeNow(long amountWon) {
+        return feeWaivers > 0 ? 0 : feeFor(amountWon);
+    }
+
+    /** 체결된 매매가 면제권을 썼으면 한 장 줄인다. */
+    private void useWaiver() {
+        if (feeWaivers > 0) feeWaivers--;
+    }
+
+    /** 벌금: 현금에서 낸다(현금이 모자라면 있는 만큼만). @return 실제로 낸 금액 */
+    public long penalize(long amountWon) {
+        long paid = Math.max(0, Math.min(amountWon, cashWon));
+        cashWon -= paid;
+        return paid;
+    }
+
     public Fill buy(String symbol, StockPool pool, long quantity) {
         return buy(symbol, pool, quantity, 1);
     }
@@ -70,7 +105,7 @@ public final class PlayerWallet {
         long nextHolding = Math.addExact(holdings.getOrDefault(symbol, 0L), quantity);
         long quote = pool.quoteBuy(quantity);
         if (quote == Long.MAX_VALUE) throw new IllegalArgumentException("매수할 수 없는 수량입니다.");
-        long fee = feeFor(quote);
+        long fee = feeNow(quote);
         long total = Math.addExact(quote, fee);
         long own = ownShare(total, leverage);
         if (own > cashWon) throw new IllegalArgumentException(leverage == 1
@@ -81,6 +116,7 @@ public final class PlayerWallet {
         if (borrowed > 0) marginDebt.merge(symbol, borrowed, Math::addExact);
         holdings.put(symbol, nextHolding);
         costBasis.merge(symbol, cost + fee, Math::addExact);
+        useWaiver();
         return new Fill(cost, fee, 0, borrowed);
     }
 
@@ -130,7 +166,8 @@ public final class PlayerWallet {
         if (quantity > sellable(symbol))
             throw new IllegalArgumentException("지정가 매도에 묶인 주식은 따로 팔 수 없습니다.");
         long gross = pool.sell(quantity, owned, Long.MAX_VALUE - Math.max(0, cashWon));
-        long fee = feeFor(gross);
+        long fee = feeNow(gross);
+        useWaiver();
         long proceeds = gross - fee;
         // 신용 빚이 있으면 판 비율만큼 먼저 갚는다(다 팔면 전부). 모자라면 현금에서 마저 갚아 현금이 음수가 될 수 있다(파산).
         long debt = marginDebt.getOrDefault(symbol, 0L);

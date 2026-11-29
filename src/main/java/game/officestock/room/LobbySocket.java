@@ -200,6 +200,8 @@ public class LobbySocket extends TextWebSocketHandler {
         int nextOrderId = 1;
         /** 이번 판에 익명 찌라시를 뿌린 사람과 내용. 퇴근 결과에서 공개한다. */
         final List<Leak> leaks = new ArrayList<>();
+        /** 시세 틱 동안 잔고가 바뀐 사람(의자 춤 벌금). 틱 끝에 책상 정보를 다시 보낸다. */
+        final List<UUID> deskChanged = new ArrayList<>();
         /** 사람마다 토론방 글을 몇 번까지 보냈는지. 다시 접속하면 지워서 처음부터 보낸다. */
         final Map<UUID, Integer> postsSent = new HashMap<>();
         Market market;
@@ -289,7 +291,8 @@ public class LobbySocket extends TextWebSocketHandler {
             "market", "%s 님이 주식하다 부장님께 불려 갔어요.",
             "messenger", "%s 님이 메신저를 하다 부장님께 불려 갔어요.",
             "idle", "%s 님이 일을 안 해서 부장님께 불려 갔어요.",
-            "mood", "%s 님이 기분 나쁜 부장님께 괜히 불려 갔어요.");
+            "mood", "%s 님이 기분 나쁜 부장님께 괜히 불려 갔어요.",
+            "dance", "%s 님이 의자 춤을 추다 부장님께 걸렸어요.");
 
     private record Leak(String player, int newsNumber, String text) {}
 
@@ -430,6 +433,15 @@ public class LobbySocket extends TextWebSocketHandler {
                 }
                 if (command.startsWith("LEAK ")) {
                     leak(lobby, member.player(), command.substring(5).strip(), null);
+                    return;
+                }
+                if (command.equals("DANCE ON") || command.equals("DANCE OFF")) {
+                    var seat = lobby.patrol.seats.get(member.player());
+                    if (seat == null) throw new IllegalStateException("게임 시작 후 출 수 있습니다.");
+                    boolean on = command.equals("DANCE ON");
+                    if (on && seat.view == Patrol.View.MEETING) throw new IllegalStateException("면담 중에는 출 수 없습니다.");
+                    if (seat.dancing != on) seat.danceSeconds = 0;
+                    seat.dancing = on;
                     return;
                 }
                 if (command.equals("SWITCH") || command.equals("MESSENGER")) {
@@ -1011,6 +1023,11 @@ public class LobbySocket extends TextWebSocketHandler {
                     advanceMarket(lobby);
                     try {
                         announceMeetings(lobby);
+                        for (var player : lobby.deskChanged) {
+                            var client = lobby.clients.get(player);
+                            if (client != null) sendDesk(client, lobby.desks.get(player));
+                        }
+                        lobby.deskChanged.clear();
                         processOrders(lobby);
                         processMargin(lobby);
                         if (lobby.tick >= lobby.sessionTicks) {
@@ -1053,6 +1070,29 @@ public class LobbySocket extends TextWebSocketHandler {
         }
         lobby.market.advance(lobby.tick);
         bossTrades(lobby);
+        watchDancers(lobby);
+    }
+
+    /**
+     * 의자 춤: 매초 부장님 시선으로 춤추는 사람을 본다. 들키지 않고 3초 이어서 추면 수수료 면제권(최대 2장),
+     * 들키면 벌금 3만 원(현금에서, 모자라면 있는 만큼)과 면제권을 잃고 훈계받는다. 점심시간에는 부장님이 없어 안전하다.
+     */
+    private void watchDancers(Lobby lobby) {
+        var patrol = lobby.patrol;
+        var filled = patrol.watchDancers(lobby.tick * Market.TICK_SECONDS, lobby.tick / TICKS_PER_PATROL_BEAT);
+        for (var player : filled) {
+            var desk = lobby.desks.get(player);
+            if (desk != null) desk.wallet().addFeeWaiver(Patrol.MAX_WAIVERS);
+        }
+        for (var player : patrol.justCaughtDancing) {
+            var desk = lobby.desks.get(player);
+            if (desk == null) continue;
+            desk.wallet().clearFeeWaivers();
+            long paid = desk.wallet().penalize(Patrol.DANCE_FINE_WON);
+            lobby.deskChanged.add(player);
+            log.info("방 {} {} 의자 춤 적발, 벌금 {}원", lobby.logName(), lobby.labels.get(player), paid);
+        }
+        patrol.justCaughtDancing.clear();
     }
 
     /**
@@ -1121,6 +1161,7 @@ public class LobbySocket extends TextWebSocketHandler {
         var boss = lobby.boss;
         view.put("mood", boss == null ? "normal" : boss.mood(lobby.market).id());
         view.put("atDesk", lobby.patrol.atDesk && !lobby.bossAway());
+        view.put("glance", lobby.patrol.glance.id());
         boolean speaking = boss != null && boss.line != null && lobby.tick - boss.lineTick <= BOSS_LINE_TICKS;
         view.put("line", speaking ? boss.line : null);
         view.put("lineSecond", speaking ? boss.lineTick * Market.TICK_SECONDS : -1);
@@ -1245,7 +1286,7 @@ public class LobbySocket extends TextWebSocketHandler {
         // 동료 목록(훈계 중인지). 업무 게이지(의심)는 본인에게만 suspicion으로 보낸다.
         var colleagues = new LinkedHashMap<UUID, Map<String, Object>>();
         lobby.patrol.seats.forEach((id, s) -> colleagues.put(id, Map.of("label", lobby.labels.get(id),
-                "meeting", s.view == Patrol.View.MEETING, "seat", s.listener.position())));
+                "meeting", s.view == Patrol.View.MEETING, "seat", s.listener.position(), "dancing", s.dancing)));
         var micLevels = micLevels(lobby);
         for (var entry : lobby.clients.entrySet()) {
             var seat = lobby.patrol.seats.get(entry.getKey());
@@ -1277,6 +1318,9 @@ public class LobbySocket extends TextWebSocketHandler {
                     Map.entry("micLevels", micLevels),
                     Map.entry("boss", bossView(lobby)),
                     Map.entry("posts", posts), Map.entry("second", lobby.tick * Market.TICK_SECONDS),
+                    Map.entry("dance", Map.of("dancing", seat.dancing, "progress", seat.danceSeconds,
+                            "needed", Patrol.DANCE_SECONDS_PER_WAIVER, "waivers", wallet.feeWaivers(),
+                            "maxWaivers", Patrol.MAX_WAIVERS, "fineWon", Patrol.DANCE_FINE_WON)),
                     Map.entry("lunchStartsInSeconds", (lobby.lunchStartTick - lobby.tick) * Market.TICK_SECONDS),
                     Map.entry("lunchEndsInSeconds", (lobby.lunchEndTick - lobby.tick) * Market.TICK_SECONDS),
                     Map.entry("remainingSeconds",
