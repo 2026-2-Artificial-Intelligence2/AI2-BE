@@ -324,10 +324,10 @@
 - **안내 고침:** Oracle 이미지의 "REJECT" 규칙이 5번이라 6번에 넣은 포트 규칙이 막혔다. REJECT 줄 번호를 찾아 그 앞에 넣도록 바꿨다. Docker는 내려받은 설치 스크립트 대신 Ubuntu 패키지로.
 - 확인: https 200(0.25초), www → mollae.pro 301, http → https 308, 브라우저로 방 만들기 → 봇 입장 → 게임 시작(wss 연결, 실패 요청 없음). 켜진 뒤 메모리 사용 512MB·사용 가능 439MB·스왑 99MB.
 
-### 35단계: 거래 비용(수수료) 따로 보여 주기 ([AI2-BE PR #40](https://github.com/2026-2-Artificial-Intelligence2/AI2-BE/pull/40), [AI2-FE PR #33](https://github.com/2026-2-Artificial-Intelligence2/AI2-FE/pull/33))
+### 35단계: 수수료 따로 보여 주기 ([AI2-BE PR #40](https://github.com/2026-2-Artificial-Intelligence2/AI2-BE/pull/40), [AI2-FE PR #33](https://github.com/2026-2-Artificial-Intelligence2/AI2-FE/pull/33))
 
-- 거래 비용 0.2%(살 때·팔 때 각각)는 처음부터 있었지만 체결 금액에 섞여 있어 거의 보이지 않았다. 거래 기록(`myTrades`, 퇴근 `result.trades`)에 `feeWon`을 더했다(부장님 거래도).
-- 화면: 주문 칸에 "거래 비용(0.2%) 포함/뺌" 금액 줄, 체결 알림에 거래 비용, 체결 내역에 "거래 비용" 열과 "낸 거래 비용" 합계, 퇴근 거래 기록에 열과 고른 사람의 합계, 도움말 "사고팔기"에 안내.
+- 수수료(코드에서는 거래 비용, `game.trade-fee-bps`) 0.2%(살 때·팔 때 각각)는 처음부터 있었지만 체결 금액에 섞여 있어 거의 보이지 않았다. 거래 기록(`myTrades`, 퇴근 `result.trades`)에 `feeWon`을 더했다(부장님 거래도).
+- 화면: 주문 칸에 "수수료(0.2%) 포함/뺌" 금액 줄, 체결 알림에 수수료, 체결 내역에 "수수료" 열과 "낸 수수료" 합계, 퇴근 거래 기록에 열과 고른 사람의 합계, 도움말 "사고팔기"에 안내.
 - 확인: 서버 테스트 79개 통과. 브라우저 혼자 하기에서 1주 매수 → 주문 칸 112원, 체결 내역 111원·합계 111원.
 
 ## 3. 주요 결정과 근거
