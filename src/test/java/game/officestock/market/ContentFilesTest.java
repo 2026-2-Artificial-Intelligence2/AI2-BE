@@ -81,4 +81,22 @@ class ContentFilesTest {
             for (var item : items) assertThat(seen.add(item.headline())).as("반복: " + item.headline()).isTrue();
         }
     }
+
+    @Test
+    void 풀_깊이를_늘리면_주식_수만_늘고_시작가는_그대로다() {
+        var deep = stocks.deepened(3);
+        for (var stock : stocks.stocks()) {
+            var d = deep.stock(stock.id());
+            assertThat(d.poolShares()).isEqualTo(stock.poolShares() * 3);
+            assertThat(d.startPriceWon()).isEqualTo(stock.startPriceWon());
+            assertThat(d.underlying()).isEqualTo(stock.underlying());
+        }
+        // 3배면 10주 매수가 가격을 1% 넘게 밀지 않는다(가장 비싼 종목도).
+        for (var stock : deep.stocks()) {
+            var pool = new StockPool(stock.poolShares(), stock.startPriceWon() * stock.poolShares());
+            pool.buy(10, Long.MAX_VALUE);
+            var r = pool.reserves();
+            assertThat((double) r.cashWon() / r.shares() / stock.startPriceWon()).as(stock.id()).isLessThan(1.01);
+        }
+    }
 }
