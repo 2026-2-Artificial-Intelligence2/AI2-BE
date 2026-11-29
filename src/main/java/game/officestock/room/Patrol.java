@@ -89,7 +89,7 @@ final class Patrol {
         long loudSinceMillis = -1;
         /** 크게 떠들다가 조용해진 시각(ms). -1이면 아직 떠드는 중이거나 조용하다. */
         long quietSinceMillis = -1;
-        /** 의자 춤을 추는 중인가(3D에서 Q를 누르고 있다). */
+        /** 의자 춤을 추는 중인가(3D에서 스페이스바를 누르고 있다). */
         boolean dancing;
         /** 들키지 않고 이어서 춘 초. DANCE_SECONDS_PER_WAIVER가 되면 수수료 면제권 한 장. */
         int danceSeconds;
