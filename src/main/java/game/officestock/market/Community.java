@@ -112,6 +112,17 @@ public final class Community {
         for (int i = 0; i < count; i++) schedule(now + 1 + random.nextInt(6), "rumor", symbol, 0);
     }
 
+    /** 뉴스 없이 크게 움직이기 시작했다(이유 없는 급등·급락). 1~2초 뒤부터 2~3개가 술렁인다. */
+    void onMystery(String symbol, double percent, long now) {
+        int count = 2 + random.nextInt(2);
+        for (int i = 0; i < count; i++) schedule(now + 1 + random.nextInt(6), "mystery", symbol, percent);
+    }
+
+    /** 같은 테마 종목이 큰 뉴스를 따라 움직이기 시작했다. */
+    void onTheme(String symbol, double percent, long now) {
+        schedule(now + 2 + random.nextInt(5), "theme", symbol, percent);
+    }
+
     /** @param buying 값이 올랐으면(산 거래) true */
     void onTrade(String symbol, long quantity, long poolShares, boolean buying, long now) {
         if (poolShares <= 0 || quantity < poolShares * BIG_TRADE_SHARE) return;
@@ -175,6 +186,7 @@ public final class Community {
         String tone = switch (next.situation()) {
             case "surge", "newsGood", "bigBuy" -> "up";
             case "plunge", "newsBad", "bigSell" -> "down";
+            case "mystery", "theme" -> next.percent() > 0 ? "up" : next.percent() < 0 ? "down" : "none";
             default -> "none";
         };
         boolean hot = !tone.equals("none");

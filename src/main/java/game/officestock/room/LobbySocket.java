@@ -91,6 +91,7 @@ public class LobbySocket extends TextWebSocketHandler {
     private final StockCatalog catalog;
     private final NewsCatalog news;
     private final game.officestock.market.CommunityDeck communityDeck;
+    private final game.officestock.market.TwistCatalog twists;
     /** 한 판에 상장하는 일반 종목 수. 0이면 전부. */
     private final int stocksPerGame;
     /** 풀 깊이 배수(stocks.json의 풀 주식 수에 곱한다). 클수록 내 주문에 가격이 덜 밀린다. */
@@ -104,7 +105,8 @@ public class LobbySocket extends TextWebSocketHandler {
     private static final String PROFILE = "profile";
 
     public LobbySocket(ObjectMapper json, PlaytestLog playtest, StockCatalog catalog, NewsCatalog news,
-            game.officestock.market.CommunityDeck communityDeck, ProfileService profiles, ResultService results, BossBrain bossBrain,
+            game.officestock.market.CommunityDeck communityDeck, game.officestock.market.TwistCatalog twists,
+            ProfileService profiles, ResultService results, BossBrain bossBrain,
             @Value("${game.starting-cash-won}") long startingCashWon,
             @Value("${game.work-reward-won}") long workRewardWon,
             @Value("${game.session-seconds}") long sessionSeconds,
@@ -138,6 +140,7 @@ public class LobbySocket extends TextWebSocketHandler {
         this.playtest = playtest;
         this.catalog = catalog;
         this.communityDeck = communityDeck;
+        this.twists = twists;
         this.news = news;
         if (stocksPerGame < 0) throw new IllegalArgumentException("한 판 상장 종목 수를 확인하세요.");
         this.stocksPerGame = stocksPerGame;
@@ -1399,6 +1402,7 @@ public class LobbySocket extends TextWebSocketHandler {
         var listed = picked.deepened(marketDepth);
         var market = new Market(listed, picked == catalog ? news : news.restrictTo(picked), random, seconds, solo);
         market.attachCommunity(new game.officestock.market.Community(communityDeck, listed, random));
+        market.attachTwists(twists);
         return market;
     }
 

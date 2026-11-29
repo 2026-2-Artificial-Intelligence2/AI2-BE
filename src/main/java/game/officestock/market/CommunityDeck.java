@@ -16,9 +16,9 @@ public record CommunityDeck(List<Author> authors, Map<String, Map<String, List<S
     public static final String NAME = "{name}", PERCENT = "{pct}";
     /** 성격: 신난 개미, 물린 개미, 냉소, 아는 척, 늘 반대로 가는 사람, 뻘글. */
     public static final Set<String> TYPES = Set.of("hype", "loser", "cynic", "guru", "contrarian", "random");
-    /** 상황: 급등, 급락, 호재·악재 속보, 찌라시, 큰 매수·매도, 조용할 때, 장 마감 구간. */
+    /** 상황: 급등, 급락, 호재·악재 속보, 찌라시, 큰 매수·매도, 조용할 때, 장 마감 구간, 뉴스 없는 움직임, 관련주 동반. */
     public static final Set<String> SITUATIONS = Set.of("surge", "plunge", "newsGood", "newsBad", "rumor",
-            "bigBuy", "bigSell", "idle", "closing");
+            "bigBuy", "bigSell", "idle", "closing", "mystery", "theme");
 
     /** 종목 이름 없는 잡담도 되는 상황. */
     static final Set<String> GENERAL = Set.of("idle", "closing");

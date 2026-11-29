@@ -29,6 +29,11 @@ final class PriceDrift {
     private double impulse;
     private double rumorDrift;
     private double flow;
+    /** 앞으로 여러 틱에 걸쳐 적정가에 나눠 더할 움직임(로그)과 남은 틱. 천천히 오르는 뉴스·관련주·이유 없는 급등에 쓴다. */
+    private double glideLeft;
+    private int glideTicks;
+    /** 천천히 반영되는 뉴스가 발표 순간 적정가에 바로 넣는 몫. 나머지는 glide로 나눠 넣는다. */
+    static final double SLOW_NEWS_UPFRONT = 0.3;
 
     PriceDrift(long startPriceWon, double volatility) {
         this.fairWon = startPriceWon;
@@ -48,6 +53,12 @@ final class PriceDrift {
         noise = noise * NOISE_KEEP + volatility * volatilityScale * random.nextGaussian();
         impulse = impulse * IMPULSE_DECAY + rumorDrift;
         flow *= FLOW_DECAY;
+        if (glideTicks > 0) {
+            double step = glideLeft / glideTicks;
+            fairWon = Math.clamp(fairWon * Math.exp(step), minFair, maxFair);
+            glideLeft -= step;
+            glideTicks--;
+        }
         double target = fairWon * Math.exp(noise + impulse + flow);
         return Math.clamp(Math.round(target), minTarget, maxTarget);
     }
@@ -57,9 +68,22 @@ final class PriceDrift {
      * @return 이번 반응의 종류(로그·테스트용)
      */
     Reaction onNews(double changePercent, boolean rumoredBefore, RandomGenerator random) {
+        return onNews(changePercent, rumoredBefore, 0, random);
+    }
+
+    /**
+     * @param slowTicks 0보다 크면 천천히 반영되는 뉴스: 발표 순간에는 SLOW_NEWS_UPFRONT만 움직이고 나머지는 이 틱 동안
+     *                  계단처럼 따라간다(과잉 반응 없음). 들고 지켜본 사람이 이득을 본다.
+     */
+    Reaction onNews(double changePercent, boolean rumoredBefore, int slowTicks, RandomGenerator random) {
         double move = Math.log1p(changePercent / 100.0);
-        fairWon = Math.clamp(fairWon * (1 + changePercent / 100.0), minFair, maxFair);
         rumorDrift = 0;
+        if (slowTicks > 0) {
+            fairWon = Math.clamp(fairWon * Math.exp(move * SLOW_NEWS_UPFRONT), minFair, maxFair);
+            glide(move * (1 - SLOW_NEWS_UPFRONT), slowTicks);
+            return Reaction.SLOW;
+        }
+        fairWon = Math.clamp(fairWon * (1 + changePercent / 100.0), minFair, maxFair);
         double roll = random.nextDouble();
         if (rumoredBefore && roll < 0.4) {
             impulse -= move * 0.6;
@@ -81,6 +105,16 @@ final class PriceDrift {
         rumorDrift = move * RUMOR_SHARE / accumulated;
     }
 
+    /** 적정가를 ticks 동안 고르게 나눠 changePercent만큼 옮긴다. 이미 진행 중이면 남은 몫에 더한다. */
+    void glidePercent(double changePercent, int ticks) {
+        glide(Math.log1p(Math.max(changePercent, -95) / 100.0), ticks);
+    }
+
+    private void glide(double move, int ticks) {
+        glideLeft += move;
+        glideTicks = Math.max(glideTicks, Math.max(1, ticks));
+    }
+
     void clearRumor() {
         rumorDrift = 0;
     }
@@ -95,5 +129,5 @@ final class PriceDrift {
         flow += move * (1 - PERMANENT_IMPACT);
     }
 
-    enum Reaction { DIRECT, OVERSHOOT, PRICED_IN }
+    enum Reaction { DIRECT, OVERSHOOT, PRICED_IN, SLOW }
 }

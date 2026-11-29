@@ -39,6 +39,17 @@ public class MarketContentConfig {
     }
 
     @Bean
+    public TwistCatalog twistCatalog(ObjectMapper json, StockCatalog stocks,
+            @Value("${game.twists}") Resource file) throws IOException {
+        try (var in = file.getInputStream()) {
+            var twists = json.readValue(in, TwistCatalog.class).checkAgainst(stocks);
+            log.info("변화구: 테마 {}개, 후속 보도 문구 {}줄", twists.themes().size(),
+                    twists.followUps().values().stream().mapToInt(java.util.List::size).sum());
+            return twists;
+        }
+    }
+
+    @Bean
     public NewsCatalog newsCatalog(ObjectMapper json, StockCatalog stocks,
             @Value("${game.news-catalog}") Resource file) throws IOException {
         NewsCatalog news;
