@@ -27,6 +27,18 @@ public class MarketContentConfig {
     }
 
     @Bean
+    public CommunityDeck communityDeck(ObjectMapper json,
+            @Value("${game.community-deck}") Resource file) throws IOException {
+        CommunityDeck deck;
+        try (var in = file.getInputStream()) {
+            deck = json.readValue(in, CommunityDeck.class);
+        }
+        log.info("토론방 글쓴이 {}명, 문구 {}줄", deck.authors().size(),
+                deck.lines().values().stream().flatMap(m -> m.values().stream()).mapToInt(java.util.List::size).sum());
+        return deck;
+    }
+
+    @Bean
     public NewsCatalog newsCatalog(ObjectMapper json, StockCatalog stocks,
             @Value("${game.news-catalog}") Resource file) throws IOException {
         NewsCatalog news;

@@ -216,7 +216,10 @@
  "newsNumber":3,"newsKind":"news","headline":"달나라로봇 · 야간 배송 로봇 실증 승인","newsBody":"…","newsSecond":20,"newsSymbols":["MOON"],
  "beat":10,"walking":true,"step":{"from":{"x":1,"z":-2},"to":{"x":3,"z":-2},"listener":{"position":{"x":1,"z":-1},"forwardZ":1}},
  "coughBeat":-1,
- "boss":{"mood":"annoyed","atDesk":true,"line":"영 시원찮네.","lineSecond":312}}
+ "boss":{"mood":"annoyed","atDesk":true,"line":"영 시원찮네.","lineSecond":312},
+ "second":327,
+ "posts":[{"number":14,"second":326,"author":"물타기장인","symbol":"MOON","text":"달나라로봇 물 더 탑니다. 물이 부족해요",
+           "tone":"down","likes":23,"replies":[{"author":"라면만먹는중","text":"같이 울어요","second":331}]}]}
 ```
 
 | 필드 | 뜻 |
@@ -236,6 +239,8 @@
 | `micLevels` | 마이크를 켠 사람(나 포함)의 소리 크기 `{"P1":35,"P2":0}`. 마이크를 켜지 않은 사람은 없다. 바로바로 바뀌는 값은 `mic` 메시지로 온다. |
 | `newsNumber`, `newsKind`, `headline`, `newsBody`, `newsSecond`, `newsSymbols` | 가장 최근의 속보·찌라시. `newsNumber`가 커질 때만 팝업을 띄운다. 재접속 직후에는 띄우지 않는다. |
 | `beat`, `walking`, `step` | 부장님 순찰. 2초 박자(`beat`)마다 바뀌고, `walking`이면 `step.from → step.to`로 걷는 발소리를 낸다. `listener`는 내 자리의 위치와 바라보는 방향(`forwardZ`)이다. 단위는 미터. 같은 `beat`는 한 번만 재생한다. |
+| `second` | 판 경과 초. 토론방 추천 수·댓글을 보여 줄 때 쓴다. |
+| `posts` | 종목 토론방의 **새 글**(지난번에 보낸 뒤 오른 것, 없으면 빈 배열). 다시 접속하면 `catalog` 뒤 첫 `market`에 지금까지의 글(최근 120개)이 한 번에 온다. `symbol`은 이야기하는 종목(종목 없는 잡담은 null), `tone`은 `up`·`down`·`none`, `likes`는 최종 추천 수(화면은 글이 오른 뒤 30초에 걸쳐 늘려 보여 준다), `replies[].second`가 지나야 그 댓글을 보여 준다. 같은 방이면 모두에게 같은 글이다. |
 | `coughBeat` | 의심이 70을 넘은 박자. 값이 커지면 부장님 쪽(`step.to`)에서 헛기침 소리를 낸다(나에게만 온다). |
 
 ### `meeting` — 훈계 중

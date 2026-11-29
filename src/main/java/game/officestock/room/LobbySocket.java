@@ -90,6 +90,7 @@ public class LobbySocket extends TextWebSocketHandler {
     private final PlaytestLog playtest;
     private final StockCatalog catalog;
     private final NewsCatalog news;
+    private final game.officestock.market.CommunityDeck communityDeck;
     /** 한 판에 상장하는 일반 종목 수. 0이면 전부. */
     private final int stocksPerGame;
     /** 음성 연결에 쓸 STUN·TURN 서버 목록(브라우저 RTCPeerConnection의 iceServers 그대로). */
@@ -101,7 +102,7 @@ public class LobbySocket extends TextWebSocketHandler {
     private static final String PROFILE = "profile";
 
     public LobbySocket(ObjectMapper json, PlaytestLog playtest, StockCatalog catalog, NewsCatalog news,
-            ProfileService profiles, ResultService results, BossBrain bossBrain,
+            game.officestock.market.CommunityDeck communityDeck, ProfileService profiles, ResultService results, BossBrain bossBrain,
             @Value("${game.starting-cash-won}") long startingCashWon,
             @Value("${game.work-reward-won}") long workRewardWon,
             @Value("${game.session-seconds}") long sessionSeconds,
@@ -133,6 +134,7 @@ public class LobbySocket extends TextWebSocketHandler {
         this.json = json;
         this.playtest = playtest;
         this.catalog = catalog;
+        this.communityDeck = communityDeck;
         this.news = news;
         if (stocksPerGame < 0) throw new IllegalArgumentException("한 판 상장 종목 수를 확인하세요.");
         this.stocksPerGame = stocksPerGame;
@@ -190,6 +192,8 @@ public class LobbySocket extends TextWebSocketHandler {
         int nextOrderId = 1;
         /** 이번 판에 익명 찌라시를 뿌린 사람과 내용. 퇴근 결과에서 공개한다. */
         final List<Leak> leaks = new ArrayList<>();
+        /** 사람마다 토론방 글을 몇 번까지 보냈는지. 다시 접속하면 지워서 처음부터 보낸다. */
+        final Map<UUID, Integer> postsSent = new HashMap<>();
         Market market;
         Patrol patrol = new Patrol();
         /** 같은 시장에서 매매하는 부장님. 판이 시작될 때 만든다. */
@@ -236,6 +240,7 @@ public class LobbySocket extends TextWebSocketHandler {
             round++;
             desks.clear();
             leaks.clear();
+            postsSent.clear();
             orders.clear();
             market = freshMarket;
             patrol = new Patrol();
@@ -1243,6 +1248,9 @@ public class LobbySocket extends TextWebSocketHandler {
             }
             var wallet = lobby.desks.get(entry.getKey()).wallet();
             var market = lobby.market;
+            var community = market.community();
+            var posts = community == null ? List.of() : community.postsAfter(lobby.postsSent.getOrDefault(entry.getKey(), 0));
+            if (community != null) lobby.postsSent.put(entry.getKey(), community.lastNumber());
             send(entry.getValue(), Map.ofEntries(Map.entry("type", "market"),
                     Map.entry("portfolio", wallet.portfolio(market::pool)),
                     Map.entry("prices", prices), Map.entry("pools", pools),
@@ -1260,6 +1268,7 @@ public class LobbySocket extends TextWebSocketHandler {
                             .filter(e -> !e.getKey().equals(entry.getKey())).map(Map.Entry::getValue).toList()),
                     Map.entry("micLevels", micLevels),
                     Map.entry("boss", bossView(lobby)),
+                    Map.entry("posts", posts), Map.entry("second", lobby.tick * Market.TICK_SECONDS),
                     Map.entry("lunchStartsInSeconds", (lobby.lunchStartTick - lobby.tick) * Market.TICK_SECONDS),
                     Map.entry("lunchEndsInSeconds", (lobby.lunchEndTick - lobby.tick) * Market.TICK_SECONDS),
                     Map.entry("remainingSeconds",
@@ -1364,6 +1373,7 @@ public class LobbySocket extends TextWebSocketHandler {
             sendDesk(session, lobby.desks.get(player));
             sendMyTrades(session, lobby, player);
             sendOrders(lobby, player);
+            lobby.postsSent.remove(player);
             if (lobby.finished) {
                 sendResult(lobby, player, session);
             } else {
@@ -1381,7 +1391,9 @@ public class LobbySocket extends TextWebSocketHandler {
     private Market newMarket(long seconds, boolean solo) {
         var random = new SplittableRandom();
         var listed = catalog.pick(stocksPerGame, random);
-        return new Market(listed, listed == catalog ? news : news.restrictTo(listed), random, seconds, solo);
+        var market = new Market(listed, listed == catalog ? news : news.restrictTo(listed), random, seconds, solo);
+        market.attachCommunity(new game.officestock.market.Community(communityDeck, listed, random));
+        return market;
     }
 
     /** 세션에 붙여 두는 이 기기의 자동 로그인 열쇠(로그아웃 때 지운다)와 비회원 닉네임. */

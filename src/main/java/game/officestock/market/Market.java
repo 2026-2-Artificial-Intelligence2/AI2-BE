@@ -73,6 +73,18 @@ public final class Market {
     private long nextNewsTick;
     /** 솔로 게임의 세력. 멀티 게임에서는 null. */
     private final Whale whale;
+    /** 종목 토론방. 붙이지 않으면(테스트 등) null. */
+    private Community community;
+
+    /** 종목 토론방을 붙인다. 이 시장의 시세·뉴스·찌라시·큰 거래에 반응해 글이 오른다. */
+    public void attachCommunity(Community community) {
+        this.community = community;
+    }
+
+    /** 종목 토론방. 없으면 null. */
+    public Community community() {
+        return community;
+    }
 
     private long newsInterval() {
         return random.nextInt(NEWS_INTERVAL_MIN_SECONDS, NEWS_INTERVAL_MAX_SECONDS + 1) / TICK_SECONDS;
@@ -222,6 +234,8 @@ public final class Market {
         if (leveraged.containsKey(symbol)) leveraged.get(symbol).onTrade(spotBeforeWon, spotPrice(symbol));
         else drifts.get(symbol).onTrade(spotBeforeWon, spotPrice(symbol));
         chart.record(symbol, second, spotPrice(symbol), quantity);
+        if (community != null) community.onTrade(symbol, quantity, pools.get(symbol).reserves().shares() + quantity,
+                spotPrice(symbol) >= spotBeforeWon, second);
     }
 
     public void advance(long tick) {
@@ -244,6 +258,7 @@ public final class Market {
                 tracker.advance(spotPrice(tracker.underlying)),
                 newsThisTick.contains(tracker.underlying) ? Math.max(NEWS_GAP, LEVERAGED_CHASE) : LEVERAGED_CHASE));
         for (var symbol : pools.keySet()) chart.record(symbol, second, spotPrice(symbol), 0);
+        if (community != null) community.advance(second, this::spotPrice, tick >= closingTick);
     }
 
     /** 세력의 이번 틱 매매를 실제 풀에 넣는다. 플레이어 매매처럼 차트 거래량과 적정가에 반영된다. */
@@ -301,6 +316,7 @@ public final class Market {
                 .replace(NewsCatalog.NAME, catalog.stock(symbol).name());
         hiddenMoves.put(history.size() + 1, Map.of(symbol, changePercent));
         history.add(new NewsItem(history.size() + 1, "rumor", List.of(symbol), text, null, second));
+        if (community != null) community.onRumor(symbol, second);
     }
 
     /**
@@ -333,5 +349,6 @@ public final class Market {
         hiddenMoves.put(history.size() + 1, Map.copyOf(card.moves()));
         history.add(new NewsItem(history.size() + 1, "news",
                 List.copyOf(card.moves().keySet()), headline, card.body(), second));
+        if (community != null) community.onNews(card.moves(), second);
     }
 }
