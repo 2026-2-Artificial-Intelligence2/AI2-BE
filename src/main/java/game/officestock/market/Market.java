@@ -75,6 +75,55 @@ public final class Market {
     private final Whale whale;
     /** 종목 토론방. 붙이지 않으면(테스트 등) null. */
     private Community community;
+    /** 변화구(후속 보도, 천천히 오르는 뉴스, 관련주 확산, 이유 없는 급등). 붙이지 않으면 null(예전 시장 그대로). */
+    private TwistCatalog twists;
+    /** 나중 틱에 일어날 일(후속 보도, 관련주, 급등 뒤 이유 기사 등). */
+    private final List<Scheduled> scheduled = new ArrayList<>();
+    private record Scheduled(long tick, Runnable action) {}
+
+    /** 속보 가운데 천천히 반영되는 비율, 걸리는 틱. */
+    static final double SLOW_NEWS_CHANCE = 0.2;
+    static final int SLOW_NEWS_MIN_TICKS = 30, SLOW_NEWS_MAX_TICKS = 60;
+    /** 한 종목 속보 가운데 후속 보도가 붙는 비율과 시점, 그중 같은 방향(나머지는 뒤집힘)의 비율. */
+    static final double FOLLOW_UP_CHANCE = 0.25;
+    static final int FOLLOW_UP_MIN_TICKS = 20, FOLLOW_UP_MAX_TICKS = 60;
+    static final double FOLLOW_UP_MORE_CHANCE = 0.6;
+    /** 이 정도(%) 넘는 한 종목 속보는 같은 테마 종목(최대 2개)이 10~30초 뒤 25~45%만큼 따라간다. */
+    static final int THEME_MIN_PERCENT = 5;
+    /** 이유 없는 급등·급락: 크기(%), 그중 내림 비율, 뒤에 이유 기사가 나오는 비율(나머지는 꺼진다). */
+    static final int SPIKE_MIN_PERCENT = 8, SPIKE_MAX_PERCENT = 15;
+    static final double SPIKE_DOWN_CHANCE = 0.2, SPIKE_EXPLAINED_CHANCE = 0.5;
+
+    /**
+     * 변화구를 붙인다. 판 길이에 따라 이유 없는 급등·급락을 1~2번 잡아 둔다(첫 1분과 장 마감 40초 전 이후는 피한다).
+     */
+    public void attachTwists(TwistCatalog twists) {
+        this.twists = twists;
+        long earliest = 60 / TICK_SECONDS, latest = closingTick - 40 / TICK_SECONDS;
+        if (latest <= earliest) return;
+        int count = closingTick >= 480 / TICK_SECONDS ? 1 + random.nextInt(2) : 1;
+        for (int i = 0; i < count; i++) {
+            long at = random.nextLong(earliest, latest);
+            later(at, this::spike);
+        }
+    }
+
+    private void later(long tick, Runnable action) {
+        scheduled.add(new Scheduled(tick, action));
+    }
+
+    private List<StockCatalog.Stock> plainStocks() {
+        return catalog.stocks().stream().filter(s -> !s.derived()).toList();
+    }
+
+    private <T> T pick(List<T> items) {
+        return items.get(random.nextInt(items.size()));
+    }
+
+    private static int nonZero(double percent) {
+        int rounded = (int) Math.round(percent);
+        return rounded != 0 ? rounded : (percent >= 0 ? 1 : -1);
+    }
 
     /** 종목 토론방을 붙인다. 이 시장의 시세·뉴스·찌라시·큰 거래에 반응해 글이 오른다. */
     public void attachCommunity(Community community) {
@@ -244,6 +293,9 @@ public final class Market {
             spreadRumor();
         }
         newsThisTick.clear();
+        var due = scheduled.stream().filter(s -> s.tick() <= tick).toList();
+        scheduled.removeAll(due);
+        due.forEach(s -> s.action().run());
         if (tick == nextNewsTick) {
             publishNews();
             nextNewsTick += newsInterval();
@@ -339,9 +391,12 @@ public final class Market {
         drifts.values().forEach(PriceDrift::clearRumor);
         // 종목마다 따로 반응한다: 실제 폭(±25%)도, 과잉 반응·선반영 같은 경로도 종목별로 정해진다.
         card.moves().forEach((id, change) -> {
-            newsThisTick.add(id);
             double jittered = change * (1 + NEWS_JITTER * (2 * random.nextDouble() - 1));
-            drifts.get(id).onNews(Math.max(jittered, -95), id.equals(trueRumorSymbol), random);
+            // 변화구: 넷에 하나는 천천히 반영된다(발표 순간 갭 없이 30~60초에 걸쳐 오른다).
+            boolean slow = twists != null && !id.equals(trueRumorSymbol) && random.nextDouble() < SLOW_NEWS_CHANCE;
+            if (!slow) newsThisTick.add(id);
+            drifts.get(id).onNews(Math.max(jittered, -95), id.equals(trueRumorSymbol),
+                    slow ? random.nextInt(SLOW_NEWS_MIN_TICKS, SLOW_NEWS_MAX_TICKS + 1) : 0, random);
         });
         trueRumorSymbol = null;
         var headline = card.multiStock() ? card.headline()
@@ -350,5 +405,76 @@ public final class Market {
         history.add(new NewsItem(history.size() + 1, "news",
                 List.copyOf(card.moves().keySet()), headline, card.body(), second));
         if (community != null) community.onNews(card.moves(), second);
+        if (twists != null && !card.multiStock()) {
+            long tick = second / TICK_SECONDS;
+            if (random.nextDouble() < FOLLOW_UP_CHANCE) {
+                long at = tick + random.nextInt(FOLLOW_UP_MIN_TICKS, FOLLOW_UP_MAX_TICKS + 1);
+                later(at, () -> followUp(card.stock(), card.changePercent()));
+            }
+            if (Math.abs(card.changePercent()) >= THEME_MIN_PERCENT) spill(card.stock(), card.changePercent(), tick);
+        }
+    }
+
+    /** 변화구 1: 후속 보도. 60%는 같은 방향으로 더(원래 폭의 30~60%), 40%는 뒤집힌다(60~100% 되돌림). */
+    private void followUp(String symbol, int original) {
+        boolean more = random.nextDouble() < FOLLOW_UP_MORE_CHANCE;
+        double r = random.nextDouble();
+        int change = nonZero(more ? original * (0.3 + 0.3 * r) : -original * (0.6 + 0.4 * r));
+        change = Math.max(change, -60);
+        String key = (original > 0 ? "good" : "bad") + (more ? "More" : "Reverse");
+        announce("followup", symbol, change, pick(twists.followUps().get(key)));
+    }
+
+    /** 변화구 3: 같은 테마 종목(최대 2개)이 10~30초 뒤 25~45%만큼 천천히 따라간다. */
+    private void spill(String symbol, int change, long tick) {
+        var theme = twists.themeOf(catalog.stock(symbol).sector());
+        if (theme == null) return;
+        var peers = new ArrayList<>(plainStocks().stream()
+                .filter(s -> !s.id().equals(symbol) && theme.equals(twists.themeOf(s.sector()))).toList());
+        java.util.Collections.shuffle(peers, new java.util.Random(random.nextLong()));
+        for (var peer : peers.subList(0, Math.min(2, peers.size()))) {
+            double share = 0.25 + 0.2 * random.nextDouble();
+            double peerChange = change * share;
+            later(tick + random.nextInt(10, 31), () -> {
+                drifts.get(peer.id()).glidePercent(peerChange, random.nextInt(8, 16));
+                if (community != null) community.onTheme(peer.id(), peerChange, second);
+            });
+        }
+    }
+
+    /**
+     * 변화구 4: 뉴스 없이 한 종목이 4~6초 만에 8~15% 움직인다(다섯에 하나는 내림). 25~35초 뒤 반은 이유 기사가 나와
+     * 같은 방향으로 더 가고, 반은 12~20초에 걸쳐 거의 다 꺼진다.
+     */
+    private void spike() {
+        var candidates = plainStocks().stream().filter(s -> !newsThisTick.contains(s.id())).toList();
+        if (candidates.isEmpty()) return;
+        var stock = pick(candidates);
+        boolean up = random.nextDouble() >= SPIKE_DOWN_CHANCE;
+        double size = random.nextInt(SPIKE_MIN_PERCENT, SPIKE_MAX_PERCENT + 1) * (up ? 1 : -1);
+        drifts.get(stock.id()).glidePercent(size, random.nextInt(4, 7));
+        if (community != null) community.onMystery(stock.id(), size, second);
+        long tick = second / TICK_SECONDS;
+        later(tick + random.nextInt(25, 36), () -> {
+            if (random.nextDouble() < SPIKE_EXPLAINED_CHANCE) {
+                int more = nonZero(size * (0.5 + 0.3 * random.nextDouble()));
+                announce("news", stock.id(), more, pick(twists.explained().get(up ? "up" : "down")));
+            } else {
+                // 꺼짐: 오른 만큼의 90%를 되돌린다(로그로 계산해 오르내림이 대칭이다).
+                double back = (Math.pow(1 + size / 100.0, -0.9) - 1) * 100;
+                drifts.get(stock.id()).glidePercent(back, random.nextInt(12, 21));
+            }
+        });
+    }
+
+    /** 변화구가 내는 기사: 바로 반영되는 속보처럼 움직이고 알림창·부장님·토론방에 똑같이 들어간다. */
+    private void announce(String kind, String symbol, int change, String template) {
+        newsThisTick.add(symbol);
+        drifts.get(symbol).onNews(change, false, random);
+        String headline = template.replace(NewsCatalog.NAME, catalog.stock(symbol).name());
+        int number = history.size() + 1;
+        hiddenMoves.put(number, Map.of(symbol, change));
+        history.add(new NewsItem(number, kind, List.of(symbol), headline, null, second));
+        if (community != null) community.onNews(Map.of(symbol, change), second);
     }
 }
