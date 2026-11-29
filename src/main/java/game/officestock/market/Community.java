@@ -15,13 +15,13 @@ import java.util.random.RandomGenerator;
  * 글은 미리 만든 문구 덱({@link CommunityDeck})에서 고르므로 플레이 중 비용이 없다. 같은 방이면 모두에게 같은 글이 보인다.
  *
  * 글이 오르는 때:
- * - 급등·급락: 30초 사이 ±4%(레버리지 종목은 배수만큼 더 크게) 넘게 움직이면 2~3개. 같은 종목·방향은 25초에 한 번.
- * - 속보: 호재·악재에 따라 2~4개, 1~10초 사이에 흩어져서.
- * - 찌라시: 1~3개.
- * - 큰 거래: 풀 주식의 3% 넘게 한 번에 사고팔면 1개. 같은 종목은 20초에 한 번.
- * - 장 마감 구간에 들어서면 2~3개.
- * - 그 밖에 12초 넘게 조용하면 잡담 1개(8~18초 간격).
- * 한 초에 2개까지만 올리고 나머지는 다음 초로 미룬다.
+ * - 급등·급락: 30초 사이 ±4%(레버리지 종목은 배수만큼 더 크게) 넘게 움직이면 1~2개. 같은 종목·방향은 40초에 한 번.
+ * - 속보: 호재·악재에 따라 1~3개(가장 크게 움직인 종목 하나).
+ * - 찌라시: 1~2개.
+ * - 큰 거래: 풀 주식의 3% 넘게 한 번에 사고팔면 1개. 같은 종목은 30초에 한 번.
+ * - 장 마감 구간에 들어서면 2개.
+ * - 그 밖에 20초 넘게 조용하면 잡담 1개(20~35초 간격).
+ * 화면이 따라 읽을 수 있게 글과 글 사이는 적어도 5초 띄운다. 밀린 글이 25초 넘게 기다리면 버린다(이미 지난 이야기다).
  */
 public final class Community {
     /** @param second 댓글이 달리는 판 경과 초. 화면은 이 시각이 지나야 보여 준다. */
@@ -38,11 +38,14 @@ public final class Community {
     static final int CAST_SIZE = 18;
     static final int WINDOW_SECONDS = 30;
     static final double SWING_PERCENT = 4;
-    static final long SWING_COOLDOWN_SECONDS = 25;
+    static final long SWING_COOLDOWN_SECONDS = 40;
     static final double BIG_TRADE_SHARE = 0.03;
-    static final long BIG_TRADE_COOLDOWN_SECONDS = 20;
-    static final long QUIET_SECONDS = 12;
-    static final int MAX_PER_SECOND = 2;
+    static final long BIG_TRADE_COOLDOWN_SECONDS = 30;
+    static final long QUIET_SECONDS = 20;
+    /** 글과 글 사이 최소 간격(초). */
+    static final long MIN_GAP_SECONDS = 5;
+    /** 이보다 오래 밀린 글은 버린다. */
+    static final long STALE_SECONDS = 25;
     /** 보관하는 글 수. 다시 접속하면 이만큼 받는다. */
     static final int KEEP = 120;
 
@@ -95,8 +98,8 @@ public final class Community {
 
     void onNews(Map<String, Integer> moves, long now) {
         moves.entrySet().stream().sorted((a, b) -> Integer.compare(Math.abs(b.getValue()), Math.abs(a.getValue())))
-                .limit(2).forEach(move -> {
-                    int count = 2 + random.nextInt(3);
+                .limit(1).forEach(move -> {
+                    int count = 1 + random.nextInt(3);
                     for (int i = 0; i < count; i++) {
                         schedule(now + 1 + random.nextInt(10), move.getValue() >= 0 ? "newsGood" : "newsBad",
                                 move.getKey(), 0);
@@ -105,7 +108,7 @@ public final class Community {
     }
 
     void onRumor(String symbol, long now) {
-        int count = 1 + random.nextInt(3);
+        int count = 1 + random.nextInt(2);
         for (int i = 0; i < count; i++) schedule(now + 1 + random.nextInt(6), "rumor", symbol, 0);
     }
 
@@ -128,26 +131,20 @@ public final class Community {
             if (Math.abs(percent) < threshold) continue;
             String situation = percent > 0 ? "surge" : "plunge";
             if (!cool(stock.id() + ":" + situation, now, SWING_COOLDOWN_SECONDS)) continue;
-            int count = 2 + random.nextInt(2);
+            int count = 1 + random.nextInt(2);
             for (int i = 0; i < count; i++) schedule(now + random.nextInt(6), situation, stock.id(), percent);
         }
         if (closing && !closingAnnounced) {
             closingAnnounced = true;
-            int count = 2 + random.nextInt(2);
-            for (int i = 0; i < count; i++) schedule(now + random.nextInt(8), "closing", randomSymbol(), 0);
+            for (int i = 0; i < 2; i++) schedule(now + random.nextInt(8), "closing", randomSymbol(), 0);
         }
         if (now - lastPostSecond >= QUIET_SECONDS && now >= nextIdleSecond && pending.isEmpty()) {
             schedule(now, closing ? "closing" : "idle", randomSymbol(), 0);
         }
-        int written = 0;
+        pending.removeIf(p -> now - p.due() > STALE_SECONDS);
+        if (!posts.isEmpty() && now - lastPostSecond < MIN_GAP_SECONDS) return;
         pending.sort((a, b) -> Long.compare(a.due(), b.due()));
-        for (var it = pending.iterator(); it.hasNext() && written < MAX_PER_SECOND; ) {
-            var next = it.next();
-            if (next.due() > now) break;
-            it.remove();
-            write(next, now);
-            written++;
-        }
+        if (!pending.isEmpty() && pending.getFirst().due() <= now) write(pending.removeFirst(), now);
     }
 
     private boolean cool(String key, long now, long cooldown) {
@@ -194,7 +191,7 @@ public final class Community {
         posts.add(new Post(lastNumber() + 1, now, author.name(), symbol, text, tone, likes, List.copyOf(replies)));
         if (posts.size() > KEEP) posts.removeFirst();
         lastPostSecond = now;
-        nextIdleSecond = now + 8 + random.nextInt(11);
+        nextIdleSecond = now + 20 + random.nextInt(16);
     }
 
     /** 최근 30개 안에 쓴 문구는 되도록 피한다. */

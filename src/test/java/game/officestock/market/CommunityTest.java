@@ -46,9 +46,9 @@ class CommunityTest {
     @Test
     void 조용하면_잡담이_가끔_오른다() {
         var c = community(1);
-        run(c, 0, 120, Map.of("MINT", 10_000L, "MOON", 20_000L), false);
-        // 12초 넘게 조용하면 8~18초 간격으로: 2분에 5~10개쯤.
-        assertThat(c.posts()).hasSizeBetween(4, 12);
+        run(c, 0, 180, Map.of("MINT", 10_000L, "MOON", 20_000L), false);
+        // 20초 넘게 조용하면 20~35초 간격으로: 3분에 5~8개쯤.
+        assertThat(c.posts()).hasSizeBetween(4, 9);
         assertThat(c.posts()).allSatisfy(p -> {
             assertThat(p.text()).doesNotContain("{name}", "{pct}");
             assertThat(p.tone()).isEqualTo("none");
@@ -62,10 +62,10 @@ class CommunityTest {
         run(c, 0, 31, prices, false);
         int before = c.posts().size();
         prices.put("MINT", 10_600L);   // +6%
-        run(c, 31, 8, prices, false);
+        run(c, 31, 20, prices, false);
         var surge = c.posts().subList(before, c.posts().size()).stream()
                 .filter(p -> "MINT".equals(p.symbol()) && p.tone().equals("up")).toList();
-        assertThat(surge).hasSizeBetween(2, 3);
+        assertThat(surge).hasSizeBetween(1, 2);
         assertThat(surge).allSatisfy(p -> assertThat(p.text()).contains("민트전자"));
     }
 
@@ -75,7 +75,7 @@ class CommunityTest {
         var prices = Map.of("MINT", 10_000L, "MOON", 20_000L);
         c.onNews(Map.of("MOON", -8), 0);
         c.onRumor("MINT", 0);
-        run(c, 0, 15, prices, false);
+        run(c, 0, 25, prices, false);
         assertThat(c.posts()).anySatisfy(p -> {
             assertThat(p.symbol()).isEqualTo("MOON");
             assertThat(p.tone()).isEqualTo("down");
@@ -85,19 +85,17 @@ class CommunityTest {
     }
 
     @Test
-    void 큰_거래만_글이_되고_한_초에_두_개까지만_오른다() {
+    void 큰_거래만_글이_되고_글_사이는_5초_넘게_띄운다() {
         var c = community(4);
         c.onTrade("MINT", 100, 100_000, true, 0);        // 0.1%: 조용히 지나간다
         c.onTrade("MOON", 5_000, 100_000, false, 0);     // 5%: 글 하나
         c.onNews(Map.of("MINT", 10, "MOON", 9), 0);       // 4~8개가 10초 안에 몰린다
-        long maxPerSecond = 0;
         var prices = Map.of("MINT", 10_000L, "MOON", 20_000L);
-        for (long s = 0; s < 20; s++) {
-            int before = c.posts().size();
-            c.advance(s, prices::get, false);
-            maxPerSecond = Math.max(maxPerSecond, c.posts().size() - before);
+        run(c, 0, 40, prices, false);
+        for (int i = 1; i < c.posts().size(); i++) {
+            assertThat(c.posts().get(i).second() - c.posts().get(i - 1).second())
+                    .isGreaterThanOrEqualTo(Community.MIN_GAP_SECONDS);
         }
-        assertThat(maxPerSecond).isLessThanOrEqualTo(Community.MAX_PER_SECOND);
         assertThat(c.posts()).anySatisfy(p -> assertThat(p.tone()).isEqualTo("down"));
         assertThat(c.postsAfter(2)).allSatisfy(p -> assertThat(p.number()).isGreaterThan(2));
     }
