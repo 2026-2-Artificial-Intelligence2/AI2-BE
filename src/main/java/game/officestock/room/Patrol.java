@@ -89,7 +89,7 @@ final class Patrol {
         long loudSinceMillis = -1;
         /** 크게 떠들다가 조용해진 시각(ms). -1이면 아직 떠드는 중이거나 조용하다. */
         long quietSinceMillis = -1;
-        /** 의자 춤을 추는 중인가(3D에서 스페이스바를 누르고 있다). */
+        /** 춤을 추는 중인가(3D에서 스페이스바를 누르고 있다). */
         boolean dancing;
         /** 들키지 않고 이어서 춘 초. DANCE_SECONDS_PER_WAIVER가 되면 수수료 면제권 한 장. */
         int danceSeconds;
@@ -126,7 +126,7 @@ final class Patrol {
     /** 부장님이 보는 방향(x, z). 걸을 때는 걷는 방향, 점검할 때는 그 자리 쪽. 처음엔 자리에서 동쪽(직원들 쪽). */
     private Point facing = new Point(1, 0);
 
-    // ── 의자 춤과 부장님 시선 ──
+    // ── 춤과 부장님 시선 ──
     /** 들키지 않고 이만큼(초) 이어서 추면 수수료 면제권 한 장, 최대 MAX_WAIVERS장. */
     static final int DANCE_SECONDS_PER_WAIVER = 3, MAX_WAIVERS = 2;
     /** 춤추다 들키면 내는 벌금(원). 모아 둔 면제권도 잃고 주식 창 적발처럼 훈계받는다. */
