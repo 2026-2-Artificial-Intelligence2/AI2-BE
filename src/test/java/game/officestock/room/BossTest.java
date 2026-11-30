@@ -96,9 +96,8 @@ class BossTest {
     }
 
     @Test
-    void 기분이_아주_나쁘면_잘못이_없어도_데려갈_때가_있다() {
-        int called = 0;
-        for (int trial = 0; trial < 60; trial++) {
+    void 기분이_아주_나빠도_일하고_있으면_데려가지_않는다() {
+        for (int trial = 0; trial < 30; trial++) {
             var player = UUID.randomUUID();
             var patrol = new Patrol();
             patrol.start(List.of(player));
@@ -106,11 +105,39 @@ class BossTest {
             patrol.hearMic(player, 90, 0);
             patrol.hearMic(player, 90, 1_000);   // 떠들어서 부른다(화면은 업무 창, 의심 0)
             for (int beat = 1; beat < 30 && patrol.target() != null || beat == 1; beat++) patrol.advance(beat);
-            if (patrol.seats.get(player).view == Patrol.View.MEETING) {
-                assertThat(patrol.seats.get(player).meetingReason).isEqualTo("mood");
-                called++;
-            }
+            assertThat(patrol.seats.get(player).view).isNotEqualTo(Patrol.View.MEETING);
         }
-        assertThat(called).isBetween(10, 40);     // 약 40%
+    }
+
+    @Test
+    void 기분이_아주_나쁘면_업무_게이지_한도가_60으로_줄고_풀리면_잠시_뒤_돌아온다() {
+        var player = UUID.randomUUID();
+        var patrol = new Patrol();
+        patrol.start(List.of(player));
+        var seat = patrol.seats.get(player);
+        seat.suspicion = 65;
+        patrol.mood = Boss.Mood.FURIOUS;
+        patrol.advance(1);
+        assertThat(patrol.limit).isEqualTo(60);
+        assertThat(patrol.limitChangedFrom).isEqualTo(Patrol.SUSPICION_MAX);
+        assertThat(seat.suspicion).isEqualTo(60);       // 넘친 게이지는 한도로 깎이고
+        assertThat(patrol.target()).isEqualTo(player);  // 곧장 불려 간다
+        patrol.limitChangedFrom = -1;
+
+        patrol.mood = Boss.Mood.NORMAL;
+        for (int beat = 2; beat < 2 + Patrol.LIMIT_RELAX_BEATS; beat++) {
+            patrol.advance(beat);
+            assertThat(patrol.limit).isEqualTo(60);     // 바로 늘지는 않는다
+        }
+        patrol.advance(2 + Patrol.LIMIT_RELAX_BEATS);
+        assertThat(patrol.limit).isEqualTo(Patrol.SUSPICION_MAX);
+        assertThat(patrol.limitChangedFrom).isEqualTo(60);
+    }
+
+    @Test
+    void 한도_알림의_조사() {
+        assertThat(LobbySocket.withRo(60)).isEqualTo("60으로");
+        assertThat(LobbySocket.withRo(85)).isEqualTo("85로");
+        assertThat(LobbySocket.withRo(100)).isEqualTo("100으로");
     }
 }
