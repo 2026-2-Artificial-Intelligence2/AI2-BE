@@ -29,8 +29,9 @@ interface SoloRunRepository extends JpaRepository<SoloRun, Long> {
             FROM solo_run
             WHERE shared_at IS NOT NULL AND session_seconds = :seconds AND finished_at >= :from
             GROUP BY device_hash, name, tag
-            ORDER BY best DESC, games ASC
-            LIMIT :limit
+            ORDER BY best DESC, games ASC, name, tag, device_hash
+            LIMIT :limit OFFSET :offset
             """, nativeQuery = true)
-    List<BoardRow> board(@Param("seconds") int seconds, @Param("from") Instant from, @Param("limit") int limit);
+    List<BoardRow> board(@Param("seconds") int seconds, @Param("from") Instant from,
+                         @Param("limit") int limit, @Param("offset") int offset);
 }

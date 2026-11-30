@@ -27,6 +27,8 @@ public class ResultService {
     /** 명예의 전당을 따로 두는 근무 시간(분). 솔로는 이 길이로만 할 수 있다. */
     public static final List<Integer> BOARD_MINUTES = List.of(5, 10, 15, 20);
     private static final int BOARD_SIZE = 10;
+    private static final int FULL_BOARD_LIMIT = 100;
+    private static final int FULL_BOARD_PAGE_SIZE = 20;
 
     /** 정산된 한 사람. @param rank 그 판에서의 순위 */
     public record Entry(UUID profileId, long netWorthWon, boolean bankrupt, int rank) {
@@ -96,7 +98,7 @@ public class ResultService {
         soloRuns.flush();
         Integer rank = null;
         int position = 0;
-        for (var row : soloRuns.board(run.getSessionSeconds(), monthStart(run.getFinishedAt()), BOARD_SIZE)) {
+        for (var row : soloRuns.board(run.getSessionSeconds(), monthStart(run.getFinishedAt()), BOARD_SIZE, 0)) {
             position++;
             if (row.getName().equals(name) && row.getTag().equals(tag)) { rank = position; break; }
         }
@@ -138,16 +140,36 @@ public class ResultService {
         var from = monthStart(Instant.now());
         var boards = new ArrayList<Map<String, Object>>();
         for (int minutes : BOARD_MINUTES) {
-            var entries = new ArrayList<Map<String, Object>>();
-            int rank = 0;
-            for (var row : soloRuns.board(minutes * 60, from, BOARD_SIZE)) {
-                entries.add(Map.of("rank", ++rank, "name", row.getName(), "tag", row.getTag(),
-                        "bestReturnPercent", round(row.getBest()), "games", row.getGames(),
-                        "averageReturnPercent", round(row.getAverage())));
-            }
-            boards.add(Map.of("minutes", minutes, "entries", entries));
+            boards.add(boardPage(minutes, from, 0, BOARD_SIZE, BOARD_SIZE + 1));
         }
         return boards;
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> leaderboardPage(int minutes, int page) {
+        if (!BOARD_MINUTES.contains(minutes))
+            throw new IllegalArgumentException("명예의 전당 근무 시간을 확인하세요.");
+        if (page < 1 || page > FULL_BOARD_LIMIT / FULL_BOARD_PAGE_SIZE)
+            throw new IllegalArgumentException("명예의 전당 페이지 번호를 확인하세요.");
+        int offset = (page - 1) * FULL_BOARD_PAGE_SIZE;
+        int remaining = FULL_BOARD_LIMIT - offset;
+        int pageSize = Math.min(FULL_BOARD_PAGE_SIZE, remaining);
+        int queryLimit = Math.min(pageSize + 1, remaining);
+        var from = monthStart(Instant.now());
+        return Map.of("type", "leaderboardPage", "page", page, "month", month(from),
+                "board", boardPage(minutes, from, offset, pageSize, queryLimit));
+    }
+
+    private Map<String, Object> boardPage(int minutes, Instant from, int offset, int pageSize, int queryLimit) {
+        var rows = soloRuns.board(minutes * 60, from, queryLimit, offset);
+        var entries = new ArrayList<Map<String, Object>>();
+        int rank = offset;
+        for (var row : rows.subList(0, Math.min(rows.size(), pageSize))) {
+            entries.add(Map.of("rank", ++rank, "name", row.getName(), "tag", row.getTag(),
+                    "bestReturnPercent", round(row.getBest()), "games", row.getGames(),
+                    "averageReturnPercent", round(row.getAverage())));
+        }
+        return Map.of("minutes", minutes, "entries", entries, "hasMore", rows.size() > pageSize);
     }
 
     /** 지금 보여 주는 명예의 전당의 달("2026-11"). */

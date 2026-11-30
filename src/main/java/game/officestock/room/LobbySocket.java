@@ -473,6 +473,13 @@ public class LobbySocket extends TextWebSocketHandler {
             send(session, Map.of("type", "leaderboard", "boards", results.leaderboard(), "month", results.boardMonth()));
             return;
         }
+        if (command.equals("LEADERBOARD_PAGE") || command.startsWith("LEADERBOARD_PAGE ")) {
+            var fields = command.split("\\s+");
+            if (fields.length != 3 || !fields[1].matches("[0-9]{1,2}") || !fields[2].matches("[0-9]{1,2}"))
+                throw new IllegalArgumentException("명예의 전당 근무 시간과 페이지 번호를 확인하세요.");
+            send(session, results.leaderboardPage(Integer.parseInt(fields[1]), Integer.parseInt(fields[2])));
+            return;
+        }
         if (member != null) {
             var lobby = member.lobby();
             lobby.lock.lock();
@@ -1195,10 +1202,12 @@ public class LobbySocket extends TextWebSocketHandler {
         String side = label != null ? label
                 : (limit ? "지정가 " : "") + (leverage > 1 ? "신용 " + leverage + "배 " : "") + (buying ? "매수" : "매도");
         long second = lobby.tick * Market.TICK_SECONDS;
-        lobby.trades.add(buying
+        var trade = buying
                 ? new Settlement.TradeRecord(second, lobby.labels.get(player), symbol, side, quantity, amount, fill.feeWon())
                 : Settlement.TradeRecord.sold(second, lobby.labels.get(player), symbol, side, quantity, amount,
-                        fill.feeWon(), soldCost));
+                        fill.feeWon(), soldCost);
+        lobby.trades.add(trade.withCredit(new Settlement.TradeRecord.Credit(
+                leverage, fill.borrowedWon(), fill.debtRepaidWon())));
         var client = lobby.clients.get(player);
         if (client != null) {
             sendDesk(client, desk);
@@ -1718,8 +1727,17 @@ public class LobbySocket extends TextWebSocketHandler {
     private void savePlayRecords(Lobby lobby, Map<String, WorkDesk> desks, Map<String, Integer> meetings) {
         if (playRecords == null || lobby.tutorial != null || lobby.standings.isEmpty()) return;
         var now = Instant.now();
-        var trades = new HashMap<String, Integer>();
-        for (var trade : lobby.trades) trades.merge(trade.player(), 1, Integer::sum);
+        var trades = new HashMap<String, List<PlayRecord.TradeDetail>>();
+        for (int index = 0; index < lobby.trades.size(); index++) {
+            var trade = lobby.trades.get(index);
+            var credit = trade.credit();
+            if (credit == null) continue;
+            trades.computeIfAbsent(trade.player(), player -> new ArrayList<>())
+                    .add(new PlayRecord.TradeDetail(index + 1, trade.second(), trade.symbol(), trade.side(),
+                            trade.quantity(), trade.amountWon(), trade.feeWon(), credit.leverage(),
+                            credit.borrowedWon(), credit.debtRepaidWon(),
+                            trade.buying() ? null : trade.profitWon()));
+        }
         var deviceByLabel = new HashMap<String, String>();
         lobby.labels.forEach((id, label) -> {
             var device = lobby.devices.get(id);
@@ -1728,11 +1746,14 @@ public class LobbySocket extends TextWebSocketHandler {
         var played = new ArrayList<PlayRecord>();
         for (var s : lobby.standings) {
             var desk = desks.get(s.player());
+            var playerTrades = trades.getOrDefault(s.player(), List.of());
             int wrong = desk == null ? 0 : desk.timings().stream().mapToInt(WorkDesk.TaskTiming::wrongAnswers).sum();
             played.add(new PlayRecord(now, lobby.logName(), lobby.solo ? "solo" : "multi", (int) lobby.sessionSeconds,
                     lobby.standings.size(), s.player(), s.rank(), startingCashWon, s.netWorthWon(), s.bankrupt(),
                     s.workIncomeWon(), (int) s.completedTasks(), wrong, meetings.getOrDefault(s.player(), 0),
-                    trades.getOrDefault(s.player(), 0), s.loanRepayWon()).withDevice(deviceByLabel.get(s.player())));
+                    playerTrades.size(), s.loanRepayWon())
+                    .withDevice(deviceByLabel.get(s.player()))
+                    .withTradeDetails(playerTrades));
         }
         try {
             playRecords.saveAll(played);
