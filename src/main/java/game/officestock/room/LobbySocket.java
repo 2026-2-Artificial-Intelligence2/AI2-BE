@@ -1122,7 +1122,6 @@ public class LobbySocket extends TextWebSocketHandler {
             if (!MARGIN_LEVERAGES.contains(leverage))
                 throw new IllegalArgumentException("신용 배수는 " + MARGIN_LEVERAGES + " 중에서 고르세요.");
         }
-        if (buying) requireEligibleBuy(lobby, desk.wallet(), symbol, leverage);
         long quantity = number;
         if (fields[0].endsWith("WON")) {
             var wallet = desk.wallet();
@@ -1157,7 +1156,6 @@ public class LobbySocket extends TextWebSocketHandler {
                          int leverage, String label) throws IOException {
         var desk = lobby.desks.get(player);
         var pool = lobby.market.pool(symbol);
-        if (buying) requireEligibleBuy(lobby, desk.wallet(), symbol, leverage);
         PlayerWallet.Fill fill;
         long spotBefore = lobby.market.spotPrice(symbol);
         long soldCost = buying ? 0 : desk.wallet().costOf(symbol, quantity);
@@ -1218,7 +1216,6 @@ public class LobbySocket extends TextWebSocketHandler {
         var symbol = fields[2];
         var pool = lobby.market.pool(symbol);
         if (pool == null) throw new IllegalArgumentException("등록되지 않은 종목입니다.");
-        if (buying) requireEligibleBuy(lobby, desk.wallet(), symbol, 1);
         long price = parsePositive(fields[3], "가격은 1원 이상의 정수여야 합니다.");
         long quantity = parsePositive(fields[4], "수량은 1주 이상의 정수여야 합니다.");
         if (quantity >= pool.reserves().shares()) throw new IllegalArgumentException("주문할 수 없는 수량입니다.");
@@ -1268,20 +1265,8 @@ public class LobbySocket extends TextWebSocketHandler {
         if (amount > available) throw new IllegalArgumentException("현재 대출 가능액을 초과했습니다.");
 
         wallet.takeLoan(amount, amount);
-        boolean cancelled = lobby.orders.removeIf(order -> {
-            if (!order.player().equals(player) || !order.buy()
-                    || RecoveryLoan.allowsBuy(lobby.market, order.symbol(), 1)) return false;
-            release(lobby, order);
-            return true;
-        });
         sendDesk(session, desk);
-        if (cancelled) sendOrders(lobby, player);
         broadcastMarket(lobby);
-    }
-
-    private static void requireEligibleBuy(Lobby lobby, PlayerWallet wallet, String symbol, int leverage) {
-        if (wallet.loanRepayWon() > 0 && !RecoveryLoan.allowsBuy(lobby.market, symbol, leverage))
-            throw new IllegalArgumentException("재기 대출을 받은 판에서는 일반 종목만 현금으로 매수할 수 있습니다.");
     }
 
     private void cancelOrder(Lobby lobby, UUID player, String idText) throws IOException {

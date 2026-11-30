@@ -104,6 +104,8 @@ public final class PlayerWallet {
     public Fill buy(String symbol, StockPool pool, long quantity, int leverage) {
         if (quantity <= 0) throw new IllegalArgumentException("수량은 양수여야 합니다.");
         if (leverage < 1) throw new IllegalArgumentException("배수를 확인하세요.");
+        if (leverage > 1 && loanRepayWon > 0)
+            throw new IllegalArgumentException("재기 대출을 받은 판에서는 신용 매수를 할 수 없습니다.");
         long nextHolding = Math.addExact(holdings.getOrDefault(symbol, 0L), quantity);
         long quote = pool.quoteBuy(quantity);
         if (quote == Long.MAX_VALUE) throw new IllegalArgumentException("매수할 수 없는 수량입니다.");
