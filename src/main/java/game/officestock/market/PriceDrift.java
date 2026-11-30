@@ -21,7 +21,7 @@ final class PriceDrift {
 
     /** 틱당 표준편차. 생성자에는 초당 값을 받는다. */
     private final double volatility;
-    /** 적정가는 시작가의 1/10~10배, 목표가는 1/20~20배 안에 머문다. */
+    /** 적정가와 목표가의 하한은 시작가의 1/20, 상한은 각각 10배와 20배다. */
     private final double minFair, maxFair;
     private final long minTarget, maxTarget;
     private double fairWon;
@@ -39,11 +39,15 @@ final class PriceDrift {
 
     PriceDrift(long startPriceWon, double volatility) {
         this.fairWon = startPriceWon;
-        this.minFair = startPriceWon / 10.0;
+        this.minTarget = priceFloor(startPriceWon);
+        this.minFair = minTarget;
         this.maxFair = startPriceWon * 10.0;
-        this.minTarget = Math.max(1, startPriceWon / 20);
         this.maxTarget = startPriceWon * 20;
         this.volatility = volatility * Math.sqrt(Market.TICK_SECONDS);
+    }
+
+    static long priceFloor(long startPriceWon) {
+        return Math.max(1, startPriceWon / 20);
     }
 
     private static double perTick(double keptPerSecond) {

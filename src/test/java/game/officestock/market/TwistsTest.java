@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.SplittableRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,6 +60,36 @@ class TwistsTest {
         for (var stock : stocks.stocks()) {
             if (!stock.derived()) assertThat(twists.themeOf(stock.sector())).as(stock.id()).isNotNull();
         }
+    }
+
+    @Test
+    void 약세_종목의_추가_하락은_가끔_발생하고_한_판에_한_번만_공개된다() {
+        var listed = new StockCatalog(List.of(
+                new StockCatalog.Stock("A", "에이", 10_000, 10_000, 0, List.of(), null, null, "업종")));
+        var adverseNews = new NewsCatalog(List.of(new NewsCatalog.Card("A", -2, null, "악재", null)),
+                new NewsCatalog.Rumors(List.of("{name} 좋다"), List.of("{name} 나쁘다"))).checkAgainst(listed);
+        int selloffs = 0;
+        for (long seed = 0; seed < 24; seed++) {
+            var market = new Market(listed, adverseNews, new SplittableRandom(seed), 140);
+            market.attachTwists(twists);
+            market.pool("A").moveToward(2_000, 1);
+            market.recordTrade("A", 20_000, 1);
+            for (long tick = 1; tick < 140; tick++) {
+                long before = market.spotPrice("A");
+                int nextArticle = market.history().size();
+                market.advance(tick);
+                for (var item : market.history().subList(nextArticle, market.history().size())) {
+                    if (!item.headline().contains("매도세 이어지며 낙폭 확대")) continue;
+                    assertThat(item.kind()).isEqualTo("followup");
+                    assertThat(market.movesOf(item.number()).get("A")).isBetween(-8, -4);
+                    assertThat(market.spotPrice("A")).isLessThan(before);
+                    selloffs++;
+                }
+            }
+            assertThat(market.history().stream().filter(item -> item.headline().contains("매도세 이어지며 낙폭 확대")))
+                    .hasSizeLessThanOrEqualTo(1);
+        }
+        assertThat(selloffs).isBetween(1, 23);
     }
 
     @Test

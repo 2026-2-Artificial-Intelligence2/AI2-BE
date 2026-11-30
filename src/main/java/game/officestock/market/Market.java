@@ -77,6 +77,7 @@ public final class Market {
     private Community community;
     /** 변화구(후속 보도, 천천히 오르는 뉴스, 관련주 확산, 이유 없는 급등). 붙이지 않으면 null(예전 시장 그대로). */
     private TwistCatalog twists;
+    private final java.util.Set<String> furtherSelloffs = new java.util.HashSet<>();
     /** 나중 틱에 일어날 일(후속 보도, 관련주, 급등 뒤 이유 기사 등). */
     private final List<Scheduled> scheduled = new ArrayList<>();
     private record Scheduled(long tick, Runnable action) {}
@@ -88,6 +89,8 @@ public final class Market {
     static final double FOLLOW_UP_CHANCE = 0.25;
     static final int FOLLOW_UP_MIN_TICKS = 20, FOLLOW_UP_MAX_TICKS = 60;
     static final double FOLLOW_UP_MORE_CHANCE = 0.6;
+    private static final double FURTHER_SELLOFF_CHANCE = 0.25;
+    private static final double WEAK_STOCK_RATIO = 0.30;
     /** 이 정도(%) 넘는 한 종목 속보는 같은 테마 종목(최대 2개)이 10~30초 뒤 25~45%만큼 따라간다. */
     static final int THEME_MIN_PERCENT = 5;
     /** 이유 없는 급등·급락: 크기(%), 그중 내림 비율, 뒤에 이유 기사가 나오는 비율(나머지는 꺼진다). */
@@ -444,12 +447,31 @@ public final class Market {
         if (community != null) community.onNews(card.moves(), second);
         if (twists != null && !card.multiStock()) {
             long tick = second / TICK_SECONDS;
-            if (random.nextDouble() < FOLLOW_UP_CHANCE) {
+            if (!scheduleFurtherSelloff(card.stock(), card.changePercent(), tick)
+                    && random.nextDouble() < FOLLOW_UP_CHANCE) {
                 long at = tick + random.nextInt(FOLLOW_UP_MIN_TICKS, FOLLOW_UP_MAX_TICKS + 1);
                 later(at, () -> followUp(card.stock(), card.changePercent()));
             }
             if (Math.abs(card.changePercent()) >= THEME_MIN_PERCENT) spill(card.stock(), card.changePercent(), tick);
         }
+    }
+
+    private boolean scheduleFurtherSelloff(String symbol, int change, long tick) {
+        if (change >= 0 || furtherSelloffs.contains(symbol) || !canFallFurther(symbol)
+                || random.nextDouble() >= FURTHER_SELLOFF_CHANCE) return false;
+        furtherSelloffs.add(symbol);
+        long at = tick + random.nextInt(15, 31) / TICK_SECONDS;
+        later(at, () -> {
+            if (!canFallFurther(symbol)) return;
+            announce("followup", symbol, -random.nextInt(4, 9), "{name} · [후속] 매도세 이어지며 낙폭 확대");
+        });
+        return true;
+    }
+
+    private boolean canFallFurther(String symbol) {
+        long startPrice = catalog.stock(symbol).startPriceWon();
+        long price = spotPrice(symbol);
+        return price > PriceDrift.priceFloor(startPrice) && price <= startPrice * WEAK_STOCK_RATIO;
     }
 
     /** 변화구 1: 후속 보도. 60%는 같은 방향으로 더(원래 폭의 30~60%), 40%는 뒤집힌다(60~100% 되돌림). */
