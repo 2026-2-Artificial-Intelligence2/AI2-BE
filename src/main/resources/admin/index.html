@@ -24,8 +24,8 @@
   header h1 { font-size: 16px; margin: 0; }
   header .spacer { flex: 1; }
   header small { color: var(--sub); }
-  main { max-width: 1200px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 20px; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 24px 60px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  section { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
   h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
   h2 .count { color: var(--sub); font-weight: 500; font-size: 13px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
@@ -70,10 +70,10 @@
   .maintenance { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-color: var(--warn);
                  background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
   .maintenance.off { border-color: var(--line); background: var(--panel); }
-  .maintenance p { margin: 0; flex: 1; min-width: 240px; }
+  .maintenance p { margin: 0; flex: 1 1 240px; min-width: 0; }
   .tagnum { color: var(--sub); font-weight: 500; }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } main { padding: 14px; } }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  @media (max-width: 860px) { .two { grid-template-columns: minmax(0, 1fr); } main { padding: 14px; } }
 </style>
 </head>
 <body>
@@ -99,7 +99,7 @@
 <main id="app" hidden>
   <section class="maintenance off" id="maintenance-box">
     <p id="maintenance-text"></p>
-    <input id="maintenance-message" type="text" maxlength="200" placeholder="공지 문구(비우면 기본 문구)" aria-label="점검 공지 문구" style="flex:1;min-width:220px">
+    <input id="maintenance-message" type="text" maxlength="200" placeholder="공지 문구(비우면 기본 문구)" aria-label="점검 공지 문구" style="flex:1 1 220px;min-width:0">
     <button id="maintenance-toggle"></button>
   </section>
 
