@@ -109,7 +109,8 @@
 
 | 명령 | 설명 |
 |---|---|
-| `WORK 업무번호 답` | 업무 창에서만 낼 수 있다. 점심시간에는 잠긴다. 답은 업무 종류에 따라 엑셀은 합계 숫자(쉼표 허용), 결재는 `APPROVE`/`REJECT`, 메일은 폴더 이름(`고객 문의`처럼 띄어쓰기 포함)이다. 정답이면 `work`(다음 업무)가 오고, 틀리면 종류별 안내가 `error`로 온다. 이미 낸 번호면 무시된다. |
+| `WORK 업무번호 답` | 업무 창에서만 낼 수 있다. 점심시간에는 잠긴다. 답은 업무 종류에 따라 엑셀은 합계 숫자(쉼표 허용), 결재는 `APPROVE`/`REJECT`, 메일은 폴더 이름(`고객 문의`처럼 띄어쓰기 포함), 영수증은 정산 금액이다. 정답이면 `work`(다음 업무)가 오고, 틀리면 종류별 안내가 `error`로 온다. 이미 낸 번호면 무시된다. |
+| `SKIP 업무번호` | 업무 창에서만, 점심시간 제외, 튜토리얼 제외. 지금 업무를 수당 없이 건너뛰고 다음 업무가 `work`로 온다. 연속 정답이 끊기고 업무 게이지가 15 오른다(긴급 업무였으면 놓친 것으로 치고 +15 더). 실적 목표 건수에 세지 않는다. 업무 번호는 계속 늘어나므로 처리한 건수(`completedTasks`)보다 클 수 있다. |
 
 ### 주식 (주식 창에서만)
 
@@ -265,10 +266,12 @@
 ### `work` — 업무와 잔고
 
 ```json
-{"type":"work","desk":{"rewardWon":35000,
- "task":{"number":4,"kind":"approval","title":"전자결재 · 국내 출장비",
+{"type":"work","desk":{"rewardWon":18000,"baseRewardWon":5000,"streak":4,"wrongAnswers":0,"urgentUntilSecond":152,
+ "goalTasks":17,"goalBonusWon":34000,
+ "task":{"number":4,"kind":"approval","title":"전자결재 · 국내 출장비","hard":true,
          "data":{"docNo":"결재-2923","drafter":"박사원","category":"국내 출장비","item":"제주 박람회 참가",
-                 "rule":"국내 출장비는 하루 30만 원 이하만 승인한다.","amountWon":298000}},
+                 "rule":"국내 출장비는 하루 30만 원 이하만 승인한다. 또한 영수증(증빙)이 첨부되지 않은 신청은 …",
+                 "amountWon":298000,"attachment":"영수증 첨부됨"}},
  "balance":{"cashWon":8945600,"workIncomeWon":105000,"completedTasks":3,"loanRepayWon":0,"reservedWon":475000,"marginDebtWon":844290}}}
 ```
 
@@ -279,6 +282,9 @@
 | `sheet` | `sheet`(시트 이름), `unit`(`천원`), `rows`(`[{"name","amount"}]`), `targetCell`(예: `B7`) | 합계 숫자 |
 | `approval` | `docNo`, `drafter`, `category`, `item`, `rule`(규정 문장), `amountWon`, (식대면) `people` | `APPROVE` 또는 `REJECT` |
 | `mail` | `from`, `subject`, `body`, `folders`(고를 폴더 목록) | 폴더 이름 |
+| `receipt` | `drafter`, `rule`(정산 규정), `items`(`[{"name","amountWon"}]`) | 규정에 맞는 영수증만 더한 원 단위 금액 |
+
+`rewardWon`은 지금 업무를 지금 끝내면 받을 수당이다: 기본 `baseRewardWon`(5,000원), 틀리지 않고 연속 3번째부터 +1,000원씩 최대 +3,000원, 연속 4번부터 나오는 어려운 업무(`task.hard`)는 +1,000원, 한 번이라도 틀렸으면(`wrongAnswers` > 0) 기본의 절반, 긴급 업무면(`urgentUntilSecond` ≥ 0, 판 경과 초로 된 마감) 그 두 배다. 틀리면 `error`(작업 오류) 안내 끝에 "(이번 업무 수당은 절반이에요)"가 붙고 업무 게이지가 10 오른다. 긴급 업무는 시작할 때와 놓쳤을 때(게이지 +15) `notice`가 오고 `work`가 다시 온다. 훈계·점심·연결 끊김 동안은 마감 시간이 가지 않는다. `goalTasks`는 오늘의 실적 목표(건수, 튜토리얼은 0)이고 채우면 퇴근 때 `goalBonusWon`을 받는다. 어려운 업무: 엑셀 4~5행, 결재는 증빙(`attachment`) 규정 추가, 영수증 5~6장(메일은 나오지 않는다).
 
 `cashWon`은 지금 쓸 수 있는 현금이다(신용 빚을 다 못 갚으면 음수일 수 있다). 지정가 매수에 묶인 돈(`reservedWon`)은 따로 센다. `loanRepayWon`은 퇴근 때 갚을 대출 원리금, `marginDebtWon`은 신용 빚 합계다. 업무 번호가 바뀔 때만 업무 창을 다시 그리면 된다(매매 때도 잔고 때문에 `work`가 온다).
 
@@ -401,8 +407,11 @@
  "awards":[{"award":"scolded","players":["P2"],"value":2},{"award":"biggestLoss","players":["P2"],"value":-2110},{"award":"hardestWorker","players":["P2"],"value":1}],
  "trades":[{"second":17,"player":"P2","symbol":"MINT","side":"지정가 매수","quantity":5,"amountWon":4755,"feeWon":10,"returnPercent":3.2,"profitWon":152}, …],
  "news":[…],
- "leaks":[{"player":"P2","newsNumber":1,"text":"우리회사 회장님 은퇴설"}]}
+ "leaks":[{"player":"P2","newsNumber":1,"text":"우리회사 회장님 은퇴설"}],
+ "work":{"P2":{"goalTasks":17,"completedTasks":18,"goalBonusWon":34000,"urgentDone":2,"urgentMissed":1}}}
 ```
+
+`work`는 이름별 업무 실적이다: 실적 목표, 처리한 건수, 받은 성과급(목표를 못 채웠으면 0, 이미 `workIncomeWon`·`cashWon`에 들어 있다), 긴급 업무를 끝낸 수·놓친 수, 건너뛴 수(`skipped`).
 
 혼자 하기에는 `share`가 더 있다: 이달 같은 근무 시간 판들(올렸든 안 올렸든) 가운데 이번 판의 위치(`rank`등, 상위 `topPercent`%)와 올렸는지. 판이 적을 때(10판 미만)는 화면이 "N판 중 R등"으로 보여 준다.
 
