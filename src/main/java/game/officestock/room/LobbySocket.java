@@ -1136,8 +1136,20 @@ public class LobbySocket extends TextWebSocketHandler {
             };
             tutorial.eventReady = kind != null;
         }
-        lobby.market.advanceTutorial(lobby.tick, kind, tutorial.symbol);
+        long confirmedPrice = "news".equals(kind) ? tutorialSalePrice(lobby) : 0;
+        lobby.market.advanceTutorial(lobby.tick, kind, tutorial.symbol, confirmedPrice);
         broadcastMarket(lobby);
+    }
+
+    private static long tutorialSalePrice(Lobby lobby) {
+        var symbol = lobby.tutorial.symbol;
+        var wallet = lobby.desks.get(lobby.game.snapshot().hostId()).wallet();
+        long paid = wallet.costOf(symbol, 1);
+        long netTarget = paid + Math.max(1, paid / 20);
+        // Reverse the sell fee and the one-share pool quote, both of which round against the seller.
+        long grossTarget = Math.ceilDiv(Math.multiplyExact(netTarget, 10_000L), 10_000L - wallet.feeBps());
+        long shares = lobby.market.pool(symbol).reserves().shares();
+        return grossTarget + Math.ceilDiv(grossTarget, shares);
     }
 
     private void tutorialCommand(Lobby lobby, UUID player, String command) throws IOException {

@@ -288,32 +288,19 @@ public final class Market {
     }
 
     public void advance(long tick) {
-        advance(tick, false, null, null);
-    }
-
-    public void advanceTutorial(long tick, String kind, String symbol) {
-        advance(tick, true, kind, symbol);
-    }
-
-    private void advance(long tick, boolean practice, String kind, String lessonSymbol) {
         second = tick * TICK_SECONDS;
-        if (!practice && tick == nextNewsTick - RUMOR_LEAD_TICKS && random.nextDouble() < RUMOR_CHANCE) {
+        if (tick == nextNewsTick - RUMOR_LEAD_TICKS && random.nextDouble() < RUMOR_CHANCE) {
             spreadRumor();
         }
         newsThisTick.clear();
         var due = scheduled.stream().filter(s -> s.tick() <= tick).toList();
         scheduled.removeAll(due);
         due.forEach(s -> s.action().run());
-        if ("rumor".equals(kind)) {
-            announce(kind, lessonSymbol, 4, NewsCatalog.NAME + " 신규 계약설이 돌고 있어요");
-        } else if ("news".equals(kind)) {
-            announce(kind, lessonSymbol, -9, NewsCatalog.NAME + " 계약 협상 결렬 공식 발표");
-        }
-        if (!practice && tick == nextNewsTick) {
+        if (tick == nextNewsTick) {
             publishNews();
             nextNewsTick += newsInterval();
         }
-        if (!practice && whale != null) moveWhale(tick);
+        if (whale != null) moveWhale(tick);
         double scale = tick >= closingTick ? CLOSING_VOLATILITY : 1;
         // 속보가 난 종목은 그 순간 남은 차이의 NEWS_GAP만큼 바로 움직인다. 천천히 따라가면 먼저 사는 쪽이 거저 먹는다.
         drifts.forEach((symbol, drift) -> pools.get(symbol).moveToward(drift.advance(scale, random),
@@ -322,8 +309,25 @@ public final class Market {
         leveraged.forEach((symbol, tracker) -> pools.get(symbol).moveToward(
                 tracker.advance(spotPrice(tracker.underlying)),
                 newsThisTick.contains(tracker.underlying) ? Math.max(NEWS_GAP, LEVERAGED_CHASE) : LEVERAGED_CHASE));
-        for (var symbol : pools.keySet()) chart.record(symbol, second, spotPrice(symbol), 0);
+        recordPrices();
         if (community != null) community.advance(second, this::spotPrice, tick >= closingTick);
+    }
+
+    public void advanceTutorial(long tick, String kind, String symbol, long confirmedPrice) {
+        second = tick * TICK_SECONDS;
+        if (kind != null) {
+            var stock = catalog.stock(symbol);
+            boolean rumor = kind.equals("rumor");
+            long price = rumor ? Math.max(1, Math.round(stock.startPriceWon() * 0.96)) : confirmedPrice;
+            String headline = stock.name() + (rumor ? " 계약 협상 결렬설 확산" : " 신규 계약 체결 공식 발표");
+            pools.get(symbol).moveToward(price, 1);
+            history.add(new NewsItem(history.size() + 1, kind, List.of(symbol), headline, null, second));
+        }
+        recordPrices();
+    }
+
+    private void recordPrices() {
+        for (var symbol : pools.keySet()) chart.record(symbol, second, spotPrice(symbol), 0);
     }
 
     /** 세력의 이번 틱 매매를 실제 풀에 넣는다. 플레이어 매매처럼 차트 거래량과 적정가에 반영된다. */
