@@ -54,6 +54,9 @@ class AdminApiTest {
         var page = get("/admin", null);
         assertThat(page.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(page.getBody()).contains("관리자 토큰");
+        var announcementsPage = get("/admin/announcements", null);
+        assertThat(announcementsPage.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(announcementsPage.getBody()).contains("공지 관리");
         assertThat(get("/admin/api/status", null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(get("/admin/api/status", "wrong").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(get("/admin/api/records.csv", null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
@@ -69,6 +72,28 @@ class AdminApiTest {
         if (token != null) headers.setBearerAuth(token);
         headers.setContentType(MediaType.APPLICATION_JSON);
         return http.exchange(path, method, new HttpEntity<>(json, headers), String.class);
+    }
+
+    @Test
+    void 공지_미리보기는_게시하지_않으며_저장한_공지와_같은_서식을_준다() throws Exception {
+        String path = "/admin/api/announcements";
+        String token = "test-admin-token";
+        String body = "## 변경 사항\n- **중요** 안내\n- <b>태그처럼 보이는 글</b>\n일반 문장";
+        var previewDraft = JSON.writeValueAsString(java.util.Map.of("body", body));
+        assertThat(post(path + "/preview", previewDraft, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        var before = JSON.readTree(get(path, token).getBody());
+        var response = post(path + "/preview", previewDraft, token);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        var preview = JSON.readTree(response.getBody());
+        assertThat(preview.findValuesAsText("kind")).containsExactly("heading", "list", "paragraph");
+        assertThat(preview.get(1).path("rows").get(0).get(0).path("bold").asBoolean()).isTrue();
+        assertThat(preview.get(1).path("rows").get(1).get(0).path("text").asText()).isEqualTo("<b>태그처럼 보이는 글</b>");
+        assertThat(JSON.readTree(get(path, token).getBody())).isEqualTo(before);
+
+        var draft = JSON.writeValueAsString(java.util.Map.of("category", "업데이트", "title", "공지 서식 확인", "body", body));
+        var published = post(path, draft, token);
+        assertThat(published.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(JSON.readTree(published.getBody()).path("blocks")).isEqualTo(preview);
     }
 
     @Test
