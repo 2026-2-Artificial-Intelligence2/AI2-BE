@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -63,6 +65,36 @@ class ResultServiceTest {
         assertThatThrownBy(() -> results.share(a.runId(), key("me"), me)).hasMessageContaining("이미");
         assertThatThrownBy(() -> results.share(results.recordSoloRun(300, start, start, false).runId(), "짧다", me))
                 .hasMessageContaining("기기");
+    }
+
+    @Test
+    @Transactional
+    @SuppressWarnings("unchecked")
+    void 첫_화면은_10위까지_전체_순위는_100위까지만_보여준다() {
+        int minutes = 20;
+        var now = Instant.now();
+        for (int index = 0; index <= 101; index++) {
+            var run = new SoloRun(minutes * 60, 10_000_000, 11_000_000 - index, false, now);
+            if (index > 0) run.share("순위" + index, "%04d".formatted(index), "test-device-" + index, now);
+            soloRuns.save(run);
+            if (index == 10 || index == 11) {
+                var overview = results.leaderboard().stream().filter(b -> b.get("minutes").equals(minutes))
+                        .findFirst().orElseThrow();
+                assertThat((List<?>) overview.get("entries")).hasSize(10);
+                assertThat(overview.get("hasMore")).isEqualTo(index == 11);
+            }
+            if (index == 20 || index == 21 || index == 100 || index == 101) {
+                int page = index <= 21 ? 1 : 5;
+                var detail = (Map<String, Object>) results.leaderboardPage(minutes, page).get("board");
+                var entries = (List<Map<String, Object>>) detail.get("entries");
+                assertThat(entries).hasSize(20);
+                assertThat(entries.getFirst().get("rank")).isEqualTo((page - 1) * 20 + 1);
+                assertThat(entries.getLast().get("rank")).isEqualTo(page * 20);
+                assertThat(entries.getLast().get("name")).isEqualTo("순위" + page * 20);
+                assertThat(detail.get("hasMore")).isEqualTo(index == 21);
+            }
+        }
+        assertThatThrownBy(() -> results.leaderboardPage(minutes, 6)).hasMessageContaining("페이지 번호");
     }
 
     @Test

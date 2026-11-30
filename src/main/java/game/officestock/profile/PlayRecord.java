@@ -6,8 +6,11 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
+import java.util.List;
 
 /** 한 판에서 한 플레이어의 결과. 관리자 페이지용 기록이다(화면에는 보내지 않는다). */
 @Entity
@@ -36,11 +39,18 @@ public class PlayRecord {
     private int wrongAnswers;
     private int meetings;
     private int trades;
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "trade_details", columnDefinition = "jsonb")
+    private List<TradeDetail> tradeDetails;
     private long loanWon;
     private String deviceHash;
     private String tag;
 
     protected PlayRecord() {}
+
+    public record TradeDetail(int sequence, long second, String symbol, String side,
+                              long quantity, long amountWon, long feeWon, int leverage,
+                              long borrowedWon, long debtRepaidWon, Long realizedProfitWon) {}
 
     /**
      * @param mode "solo" 또는 "multi" @param room 방 코드(두 번째 판부터 "123456-2")
@@ -72,6 +82,11 @@ public class PlayRecord {
     public PlayRecord withDevice(String deviceHash) {
         this.deviceHash = deviceHash;
         this.tag = deviceHash == null ? null : ResultService.tagOf(deviceHash);
+        return this;
+    }
+
+    public PlayRecord withTradeDetails(List<TradeDetail> details) {
+        this.tradeDetails = List.copyOf(details);
         return this;
     }
 
