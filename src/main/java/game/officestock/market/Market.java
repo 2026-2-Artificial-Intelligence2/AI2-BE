@@ -348,6 +348,24 @@ public final class Market {
         recordTrade(order.symbol(), before, quantity);
     }
 
+    /** 특명 업무 보상: 다음 속보에서 가장 크게 움직일 종목과 방향, 발표까지 남은 초. 방향만 알려 주고 폭은 숨긴다. */
+    public record Tip(String symbol, boolean up, long inSeconds) {}
+
+    /**
+     * 기밀 정보로 알려 준 종목. 다음 속보에서 이 종목은 "소문에 사서 뉴스에 판다"(선반영 뒤 되돌림)를 하지 않는다.
+     * 어려운 특명을 풀고 받은 정보가 거꾸로 움직이면 억울하므로, 알려 준 방향으로는 반드시 움직이게 한다.
+     */
+    private final java.util.Set<String> tipped = new java.util.HashSet<>();
+
+    public Tip nextNewsTip(long tick) {
+        var moves = upcoming().moves();
+        var biggest = moves.entrySet().stream()
+                .max((a, b) -> Integer.compare(Math.abs(a.getValue()), Math.abs(b.getValue()))).orElse(null);
+        if (biggest == null || biggest.getValue() == 0) return null;
+        tipped.add(biggest.getKey());
+        return new Tip(biggest.getKey(), biggest.getValue() > 0, Math.max(0, nextNewsTick - tick) * TICK_SECONDS);
+    }
+
     private NewsCatalog.Card upcoming() {
         if (deck.isEmpty()) deck = MarketNews.shuffledDeck(news, random);
         return deck.getLast();
@@ -410,12 +428,14 @@ public final class Market {
         card.moves().forEach((id, change) -> {
             double jittered = change * (1 + NEWS_JITTER * (2 * random.nextDouble() - 1));
             // 변화구: 넷에 하나는 천천히 반영된다(발표 순간 갭 없이 30~60초에 걸쳐 오른다).
-            boolean slow = twists != null && !id.equals(trueRumorSymbol) && random.nextDouble() < SLOW_NEWS_CHANCE;
+            boolean slow = twists != null && !id.equals(trueRumorSymbol) && !tipped.contains(id)
+                    && random.nextDouble() < SLOW_NEWS_CHANCE;
             if (!slow) newsThisTick.add(id);
-            drifts.get(id).onNews(Math.max(jittered, -95), id.equals(trueRumorSymbol),
+            drifts.get(id).onNews(Math.max(jittered, -95), id.equals(trueRumorSymbol) && !tipped.contains(id),
                     slow ? random.nextInt(SLOW_NEWS_MIN_TICKS, SLOW_NEWS_MAX_TICKS + 1) : 0, random);
         });
         trueRumorSymbol = null;
+        tipped.clear();
         var headline = card.multiStock() ? card.headline()
                 : catalog.stock(card.stock()).name() + " · " + card.headline();
         hiddenMoves.put(history.size() + 1, Map.copyOf(card.moves()));

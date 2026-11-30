@@ -12,7 +12,8 @@ import java.util.concurrent.ThreadLocalRandom;
  *   <li>한 번이라도 틀린 업무는 기본 수당의 절반만 주고 연속이 끊긴다(틀릴 때마다 업무 게이지도 오른다: 방이 처리).</li>
  *   <li>연속 HARD_STREAK번부터는 어려운 업무가 나오고 HARD_BONUS_WON을 더 준다.</li>
  *   <li>긴급 업무(부장님 지시)는 제한 시간 안에 끝내면 그 건 수당이 두 배다.</li>
- *   <li>오늘의 실적 목표(건수)를 채우면 퇴근 때 성과급을 준다.</li>
+ *   <li>성과급은 단계(기본·우수·탁월·전설)마다 건수와 조건(오답 비율, 건너뛰기·긴급 놓침 없음)이 있고, 채운 단계를 모두 더해 퇴근 때 준다.</li>
+ *   <li>특명 업무: 부장님이 제안하면 받을지 고른다. 제한 시간 안에 풀면 수당과 기밀 정보, 못 풀거나 건너뛰면 감봉과 업무 게이지.</li>
  *   <li>건너뛰기: 수당 없이 다음 업무로 넘어가고 연속이 끊긴다(업무 게이지는 방이 올린다). 실적 목표에 세지 않는다.</li>
  * </ul>
  */
@@ -28,10 +29,32 @@ public final class WorkDesk {
     /** 긴급 업무 마감(판 경과 초). 긴급이 아니면 -1. */
     private long urgentUntilSecond = -1;
     private int urgentDone, urgentMissed, skipped;
-    /** 오늘의 실적 목표(건수, 0이면 없음)와 채웠을 때 성과급. */
-    private int goalTasks;
-    private long goalBonusWon;
+    /** 성과급 단계. 비어 있으면 없음(튜토리얼). */
+    private List<GoalTier> goals = List.of();
     private boolean goalPaid;
+    private final List<String> achievedGoals = new ArrayList<>();
+    /** 한 번이라도 틀리고 끝낸 업무 수(성과급 조건의 오답 비율). */
+    private int wrongTasks;
+
+    // 특명 업무
+    public static final int MISSION_SECONDS = 90, MISSION_OFFER_SECONDS = 20;
+    public static final long MISSION_REWARD_WON = 10_000, MISSION_FINE_WON = 10_000;
+    private long missionOfferUntil = -1;
+    private Task mission;
+    private String missionAnswer, missionHint;
+    private long missionUntilSecond = -1;
+    private int missionsDone, missionsFailed;
+    /** 특명 업무로 얻은 기밀 정보(최근 3개, 화면 표시용). */
+    private final java.util.ArrayDeque<String> tips = new java.util.ArrayDeque<>();
+
+    /**
+     * 성과급 한 단계. @param tasks 처리한 업무 건수 @param maxWrongPercent 틀린 업무 비율 상한(%), 없으면 -1
+     * @param flawless 건너뛰기와 긴급 업무 놓침이 한 번도 없어야 한다
+     */
+    public record GoalTier(String name, int tasks, int maxWrongPercent, boolean flawless, long bonusWon) {}
+
+    /** 화면용 단계: 지금 기준으로 채웠는지. */
+    public record GoalView(String name, int tasks, int maxWrongPercent, boolean flawless, long bonusWon, boolean met) {}
     private final boolean practice;
     private Task current;
     /** 지금 업무의 정답과 틀렸을 때 안내. 화면에는 보내지 않는다. */
@@ -68,16 +91,20 @@ public final class WorkDesk {
      * 업무 한 건. kind는 "sheet"(엑셀 집계), "approval"(전자결재), "mail"(메일 분류)이고,
      * data에 화면에 그릴 내용이 들어 있다(정답은 없다).
      */
-    public record Task(long number, String kind, String title, Map<String, Object> data, boolean hard) {}
+    public record Task(long number, String kind, String title, Map<String, Object> data, boolean hard, boolean mission) {}
 
     /**
      * @param rewardWon 지금 업무를 지금 끝내면 받을 수당(연속·어려움·긴급·오답 반영)
      * @param baseRewardWon 기본 수당 @param streak 연속 정답 수 @param wrongAnswers 지금 업무에서 틀린 횟수
      * @param urgentUntilSecond 긴급 업무 마감(판 경과 초, 아니면 -1)
-     * @param goalTasks 오늘의 실적 목표(0이면 없음) @param goalBonusWon 목표를 채우면 퇴근 때 받을 성과급
+     * @param goals 성과급 단계와 지금 채웠는지 @param wrongTasks 틀리고 끝낸 업무 수 @param skipped 건너뛴 수
+     * @param urgentMissed 놓친 긴급 업무 수 @param missionOfferUntilSecond 특명 업무 제안 마감(없으면 -1)
+     * @param missionUntilSecond 받은 특명 업무 마감(없으면 -1, 이때 task가 특명 업무다)
      */
     public record State(Task task, PlayerWallet.Balance balance, long rewardWon, long baseRewardWon, int streak,
-                        int wrongAnswers, long urgentUntilSecond, int goalTasks, long goalBonusWon) {}
+                        int wrongAnswers, long urgentUntilSecond, List<GoalView> goals, int wrongTasks, int skipped,
+                        int urgentMissed, long missionOfferUntilSecond, long missionUntilSecond,
+                        long missionRewardWon, long missionFineWon, List<String> tips) {}
 
     /** 틀린 답. 방이 업무 게이지를 올리려고 다른 오류와 구분한다. */
     public static final class WrongAnswer extends IllegalArgumentException {
@@ -92,9 +119,13 @@ public final class WorkDesk {
      */
     public record TaskTiming(long number, long elapsedMillis, long workingMillis, int wrongAnswers) {}
 
+    /** 지금 화면에 뜬 업무가 특명이 아니면 일반 업무 제출을 받는다(특명 중에는 일반 업무가 잠긴다). */
     public State state() {
-        return new State(current, wallet.balance(), currentReward(), rewardWon, streak, wrongAnswers,
-                urgentUntilSecond, goalTasks, goalBonusWon);
+        boolean onMission = mission != null;
+        return new State(onMission ? mission : current, wallet.balance(), onMission ? MISSION_REWARD_WON : currentReward(),
+                rewardWon, streak, onMission ? 0 : wrongAnswers, onMission ? -1 : urgentUntilSecond, goalViews(),
+                wrongTasks, skipped, urgentMissed, missionOfferUntil, missionUntilSecond, MISSION_REWARD_WON,
+                MISSION_FINE_WON, List.copyOf(tips));
     }
 
     /** 테스트용: 지금 업무의 정답. */
@@ -114,9 +145,9 @@ public final class WorkDesk {
         return urgentUntilSecond >= 0 ? reward * 2 : reward;
     }
 
-    /** 긴급 업무를 건다(지금 업무에). 이미 긴급이거나 연습이면 false. */
+    /** 긴급 업무를 건다(지금 업무에). 이미 긴급이거나 연습이거나 특명 업무 중이면 false. */
     public boolean startUrgent(long nowSecond, int seconds) {
-        if (practice || urgentUntilSecond >= 0) return false;
+        if (practice || urgentUntilSecond >= 0 || mission != null || missionOfferUntil >= 0) return false;
         urgentUntilSecond = nowSecond + seconds;
         return true;
     }
@@ -138,22 +169,119 @@ public final class WorkDesk {
     public int urgentDone() { return urgentDone; }
     public int urgentMissed() { return urgentMissed; }
 
-    /** 오늘의 실적 목표를 정한다. */
-    public void setGoal(int tasks, long bonusWon) {
-        if (practice || tasks <= 0) return;
-        goalTasks = tasks;
-        goalBonusWon = bonusWon;
+    /** 성과급 단계를 정한다(쉬운 단계부터). */
+    public void setGoals(List<GoalTier> tiers) {
+        if (practice) return;
+        goals = List.copyOf(tiers);
     }
 
-    public int goalTasks() { return goalTasks; }
-    public long goalBonusWon() { return goalBonusWon; }
+    /** 이 단계를 지금 채웠는가. */
+    boolean met(GoalTier tier) {
+        long done = wallet.balance().completedTasks();
+        if (done < tier.tasks()) return false;
+        if (tier.maxWrongPercent() >= 0 && wrongTasks * 100L > tier.maxWrongPercent() * done) return false;
+        return !tier.flawless() || (skipped == 0 && urgentMissed == 0 && missionsFailed == 0);
+    }
 
-    /** 퇴근: 목표를 채웠으면 성과급을 주고 그 금액을, 아니면 0. 한 번만 준다. */
+    private List<GoalView> goalViews() {
+        return goals.stream().map(t -> new GoalView(t.name(), t.tasks(), t.maxWrongPercent(), t.flawless(),
+                t.bonusWon(), met(t))).toList();
+    }
+
+    public List<GoalTier> goals() { return goals; }
+    public List<String> achievedGoals() { return List.copyOf(achievedGoals); }
+
+    /** 퇴근: 채운 단계의 성과급을 모두 더해 주고 그 금액을 돌려준다. 한 번만 준다. */
     public long payGoalBonus() {
-        if (goalPaid || goalTasks <= 0 || wallet.balance().completedTasks() < goalTasks) return 0;
+        if (goalPaid) return 0;
         goalPaid = true;
-        wallet.rewardBonus(goalBonusWon);
-        return goalBonusWon;
+        long total = 0;
+        for (var tier : goals) {
+            if (!met(tier)) continue;
+            achievedGoals.add(tier.name());
+            total += tier.bonusWon();
+        }
+        wallet.rewardBonus(total);
+        return total;
+    }
+
+    // ── 특명 업무 ───────────────────────────────────────
+    public boolean missionActive() { return mission != null; }
+    public boolean missionOffered() { return missionOfferUntil >= 0; }
+    public int missionsDone() { return missionsDone; }
+    public int missionsFailed() { return missionsFailed; }
+
+    /** 특명 업무를 제안한다. 연습·특명 중·제안 중·긴급 업무 중이면 false. */
+    public boolean offerMission(long nowSecond) {
+        if (practice || mission != null || missionOfferUntil >= 0 || urgentUntilSecond >= 0) return false;
+        missionOfferUntil = nowSecond + MISSION_OFFER_SECONDS;
+        return true;
+    }
+
+    /** 제안 마감이 지났으면 거두고 true(받지 않은 것은 손해가 없다). */
+    public boolean expireOffer(long nowSecond) {
+        if (missionOfferUntil < 0 || nowSecond <= missionOfferUntil) return false;
+        missionOfferUntil = -1;
+        return true;
+    }
+
+    public void declineMission() {
+        if (missionOfferUntil < 0) throw new IllegalStateException("받을 수 있는 특명 업무가 없습니다.");
+        missionOfferUntil = -1;
+    }
+
+    /** 제안을 받는다: 지금 업무는 잠시 미뤄 두고 특명 업무가 업무 창에 뜬다. */
+    public void acceptMission(long nowSecond, java.util.random.RandomGenerator random) {
+        if (missionOfferUntil < 0) throw new IllegalStateException("받을 수 있는 특명 업무가 없습니다.");
+        missionOfferUntil = -1;
+        var made = MissionFactory.make(random);
+        mission = new Task(current.number(), made.kind(), made.title(), made.data(), true, true);
+        missionAnswer = made.answer();
+        missionHint = made.hint();
+        missionUntilSecond = nowSecond + MISSION_SECONDS;
+    }
+
+    /** 특명 업무 답. 맞으면 수당을 주고 true, 틀리면 WrongAnswer(다시 풀 수 있다). */
+    public boolean submitMission(long number, String answer) {
+        if (mission == null) throw new IllegalStateException("진행 중인 특명 업무가 없습니다.");
+        if (number != mission.number()) throw new IllegalArgumentException("현재 업무 번호를 확인하세요.");
+        String given = answer == null ? "" : answer.strip().replace(",", "");
+        if (!given.equals(missionAnswer)) throw new WrongAnswer(missionHint);
+        mission = null;
+        missionUntilSecond = -1;
+        missionsDone++;
+        wallet.rewardBonus(MISSION_REWARD_WON);
+        return true;
+    }
+
+    /** 특명 업무 실패(시간 초과·건너뛰기): 감봉하고 원래 업무로 돌아간다. 깎은 금액을 돌려준다. */
+    public long failMission() {
+        if (mission == null) return 0;
+        mission = null;
+        missionUntilSecond = -1;
+        missionsFailed++;
+        return wallet.penalize(MISSION_FINE_WON);
+    }
+
+    /** 기밀 정보를 남긴다(최근 3개). */
+    public void addTip(String tip) {
+        tips.addFirst(tip);
+        while (tips.size() > 3) tips.removeLast();
+    }
+
+    /** 특명 업무 마감이 지났는가. */
+    public boolean missionExpired(long nowSecond) {
+        return mission != null && nowSecond > missionUntilSecond;
+    }
+
+    /** 할 수 없는 동안(훈계·점심·연결 끊김) 특명 마감을 미룬다. */
+    public void postponeMission(int seconds) {
+        if (mission != null) missionUntilSecond += seconds;
+    }
+
+    /** 테스트용: 특명 업무 정답. */
+    String missionAnswerForTest() {
+        return missionAnswer;
     }
 
     public PlayerWallet wallet() {
@@ -176,6 +304,7 @@ public final class WorkDesk {
      * @return 새로 완료한 업무의 기록, 이미 처리한 업무 번호면 null
      */
     public TaskTiming submit(long number, String answer, long nowNanos) {
+        if (mission != null) throw new IllegalStateException("특명 업무를 먼저 끝내세요.");
         if (number < current.number() && number > 0) return null;
         if (number != current.number()) {
             throw new IllegalArgumentException("현재 업무 번호를 확인하세요.");
@@ -188,6 +317,7 @@ public final class WorkDesk {
             throw new WrongAnswer(currentHint + " (이번 업무 수당은 절반이에요)");
         }
         long reward = currentReward();
+        if (wrongAnswers > 0) wrongTasks++;
         if (urgentUntilSecond >= 0) urgentDone++;
         urgentUntilSecond = -1;
         streak = wrongAnswers == 0 ? streak + 1 : 0;
@@ -209,6 +339,7 @@ public final class WorkDesk {
      */
     public boolean skip(long number, long nowNanos) {
         if (practice) throw new IllegalStateException("튜토리얼에서는 건너뛸 수 없습니다.");
+        if (mission != null) throw new IllegalStateException("특명 업무는 방이 실패로 처리합니다.");
         if (number != current.number()) throw new IllegalArgumentException("현재 업무 번호를 확인하세요.");
         boolean wasUrgent = urgentUntilSecond >= 0;
         if (wasUrgent) urgentMissed++;
@@ -229,6 +360,6 @@ public final class WorkDesk {
         var made = practice ? TaskFactory.sheet(random) : TaskFactory.make(random, mailDeck, hard);
         currentAnswer = made.answer();
         currentHint = made.hint();
-        return new Task(number, made.kind(), made.title(), made.data(), hard);
+        return new Task(number, made.kind(), made.title(), made.data(), hard, false);
     }
 }
