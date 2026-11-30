@@ -472,6 +472,96 @@
       "volatilityPerSecond": 0,
       "underlying": "BANK",
       "leverage": -1
+    },
+    {
+      "id": "PHARM2X",
+      "name": "온누리제약 2X",
+      "startPriceWon": 10000,
+      "poolShares": 10000,
+      "volatilityPerSecond": 0,
+      "underlying": "PHARM",
+      "leverage": 2
+    },
+    {
+      "id": "NSBIO2X",
+      "name": "농심바이오 2X",
+      "startPriceWon": 10000,
+      "poolShares": 10000,
+      "volatilityPerSecond": 0,
+      "underlying": "NSBIO",
+      "leverage": 2
+    },
+    {
+      "id": "SSGENT2X",
+      "name": "신세계엔터 2X",
+      "startPriceWon": 10000,
+      "poolShares": 10000,
+      "volatilityPerSecond": 0,
+      "underlying": "SSGENT",
+      "leverage": 2
+    },
+    {
+      "id": "CJSPACE2X",
+      "name": "CJ우주항공 2X",
+      "startPriceWon": 10000,
+      "poolShares": 10000,
+      "volatilityPerSecond": 0,
+      "underlying": "CJSPACE",
+      "leverage": 2
+    },
+    {
+      "id": "KKSHIP2X",
+      "name": "카카오조선 2X",
+      "startPriceWon": 10000,
+      "poolShares": 10000,
+      "volatilityPerSecond": 0,
+      "underlying": "KKSHIP",
+      "leverage": 2
+    },
+    {
+      "id": "OTGEV2X",
+      "name": "오뚜기모터스 2X",
+      "startPriceWon": 10000,
+      "poolShares": 10000,
+      "volatilityPerSecond": 0,
+      "underlying": "OTGEV",
+      "leverage": 2
+    },
+    {
+      "id": "PSGAME2X",
+      "name": "포스코게임즈 2X",
+      "startPriceWon": 10000,
+      "poolShares": 10000,
+      "volatilityPerSecond": 0,
+      "underlying": "PSGAME",
+      "leverage": 2
+    },
+    {
+      "id": "CHIPINV2X",
+      "name": "반짝반도체 인버스 2X",
+      "startPriceWon": 5000,
+      "poolShares": 20000,
+      "volatilityPerSecond": 0,
+      "underlying": "CHIP",
+      "leverage": -2
+    },
+    {
+      "id": "NXENERGYINV",
+      "name": "넥슨에너지 인버스",
+      "startPriceWon": 5000,
+      "poolShares": 20000,
+      "volatilityPerSecond": 0,
+      "underlying": "NXENERGY",
+      "leverage": -1
+    },
+    {
+      "id": "DLVRINV",
+      "name": "배달번개 인버스",
+      "startPriceWon": 5000,
+      "poolShares": 20000,
+      "volatilityPerSecond": 0,
+      "underlying": "DLVR",
+      "leverage": -1
     }
   ]
 }
