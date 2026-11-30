@@ -175,6 +175,15 @@ final class Patrol {
         }
     }
 
+    /** 업무 게이지를 올린다(업무를 틀렸거나 긴급 업무를 놓쳤다). 한도까지만 오르고, 헛기침 선을 넘으면 헛기침. */
+    void raise(UUID player, double amount, long tick) {
+        var seat = seats.get(player);
+        if (seat == null) return;
+        double before = seat.suspicion;
+        seat.suspicion = Math.min(limit, seat.suspicion + amount);
+        if (before < cough() && seat.suspicion >= cough()) seat.coughBeat = tick;
+    }
+
     /** 업무 한 건을 끝냈다. */
     void onWorkDone(UUID player) {
         var seat = seats.get(player);

@@ -9,8 +9,9 @@ import java.util.Map;
 import java.util.random.RandomGenerator;
 
 /**
- * 진짜 업무 같은 일거리를 만든다. 엑셀 집계(40%), 전자결재(30%), 메일 분류(30%)를 섞는다.
+ * 진짜 업무 같은 일거리를 만든다. 엑셀 집계(30%), 전자결재(25%), 메일 분류(25%), 영수증 정산(20%)을 섞는다.
  * 화면에 보낼 내용(data)과 정답(answer)을 따로 만들고, 정답은 서버에만 둔다.
+ * 어려운 업무(hard)는 연속으로 맞힌 사람에게 나온다: 엑셀 4~5행, 결재 규정 두 가지, 영수증 5~6장.
  */
 final class TaskFactory {
     private TaskFactory() {}
@@ -27,10 +28,15 @@ final class TaskFactory {
      *                 한 사람이 같은 메일을 다시 받는 것은 48통을 다 본 뒤다.
      */
     static Made make(RandomGenerator random, Deque<Integer> mailDeck) {
+        return make(random, mailDeck, false);
+    }
+
+    static Made make(RandomGenerator random, Deque<Integer> mailDeck, boolean hard) {
         double roll = random.nextDouble();
-        if (roll < 0.4) return sheet(random);
-        if (roll < 0.7) return approval(random);
-        return mail(random, mailDeck);
+        if (roll < 0.3) return sheet(random, hard);
+        if (roll < 0.55) return approval(random, hard);
+        if (roll < 0.8 && !hard) return mail(random, mailDeck);
+        return receipt(random, hard);
     }
 
     // ── 엑셀 집계 ──────────────────────────────────────────
@@ -44,8 +50,12 @@ final class TaskFactory {
             "온라인몰 일 매출", "택배비 정산");
 
     static Made sheet(RandomGenerator random) {
-        // 쫓기면서도 암산으로 몇 초 안에 끝낼 수 있게 2~3행, 100 단위 금액만 쓴다.
-        int rows = random.nextInt(2, 4);
+        return sheet(random, false);
+    }
+
+    static Made sheet(RandomGenerator random, boolean hard) {
+        // 쫓기면서도 암산으로 몇 초 안에 끝낼 수 있게 2~3행(어려우면 4~5행), 100 단위 금액만 쓴다.
+        int rows = hard ? random.nextInt(4, 6) : random.nextInt(2, 4);
         var picked = new ArrayList<>(CLIENTS);
         java.util.Collections.shuffle(picked, random);
         var table = new ArrayList<Map<String, Object>>();
@@ -84,7 +94,10 @@ final class TaskFactory {
             "교육비", List.of("엑셀 고급 과정", "리더십 워크숍", "데이터 분석 입문", "영어 회화 과정",
                     "파이썬 업무 자동화", "프레젠테이션 스킬", "회계 기초", "중국어 비즈니스", "AI 활용 실무"));
 
-    private static Made approval(RandomGenerator random) {
+    /** 어려운 결재의 두 번째 규정: 증빙 서류. */
+    private static final String RECEIPT_RULE = "또한 영수증(증빙)이 첨부되지 않은 신청은 금액과 상관없이 반려한다.";
+
+    private static Made approval(RandomGenerator random, boolean hard) {
         var rule = RULES.get(random.nextInt(RULES.size()));
         var items = ITEMS.get(rule.category());
         var data = new LinkedHashMap<String, Object>();
@@ -92,7 +105,7 @@ final class TaskFactory {
         data.put("drafter", DRAFTERS.get(random.nextInt(DRAFTERS.size())));
         data.put("category", rule.category());
         data.put("item", items.get(random.nextInt(items.size())));
-        data.put("rule", rule.text());
+        data.put("rule", hard ? rule.text() + " " + RECEIPT_RULE : rule.text());
         boolean ok;
         if (rule.perPerson()) {
             int people = random.nextInt(4, 13);
@@ -107,8 +120,52 @@ final class TaskFactory {
             data.put("amountWon", amount);
             ok = amount <= rule.limitWon();
         }
+        if (hard) {
+            boolean attached = random.nextDouble() < 0.65;
+            data.put("attachment", attached ? "영수증 첨부됨" : "첨부 없음");
+            ok = ok && attached;
+        }
         return new Made("approval", "전자결재 · " + rule.category(), data, ok ? "APPROVE" : "REJECT",
-                "규정과 맞지 않습니다. 금액과 한도를 다시 보세요.");
+                hard ? "규정과 맞지 않습니다. 금액 한도와 증빙 첨부를 모두 보세요." : "규정과 맞지 않습니다. 금액과 한도를 다시 보세요.");
+    }
+
+    // ── 영수증 정산 ───────────────────────────────────────
+    private record Slip(String name, boolean allowed) {}
+
+    private static final List<Slip> SLIPS = List.of(
+            new Slip("택시비 (거래처 방문)", true), new Slip("KTX 왕복 (출장)", true), new Slip("거래처 점심", true),
+            new Slip("야근 저녁 식사", true), new Slip("A4 용지 2박스", true), new Slip("프린터 토너", true),
+            new Slip("주차비 (고객 미팅)", true), new Slip("회의용 다과", true), new Slip("고속버스 (지점 출장)", true),
+            new Slip("거래처 커피", true), new Slip("택배 발송비", true), new Slip("문구류 (포스트잇·볼펜)", true),
+            new Slip("회식 2차 맥주", false), new Slip("개인 우산", false), new Slip("편의점 담배", false),
+            new Slip("주말 가족 외식", false), new Slip("개인 휴대폰 케이스", false), new Slip("소주 3병", false),
+            new Slip("헬스장 한 달 이용권", false), new Slip("PC방 이용료", false));
+    static final String SLIP_RULE = "업무에 쓴 교통비·식비·사무용품만 정산한다. 술·담배·개인 물품은 빼고 정산할 금액을 입력한다.";
+
+    static Made receipt(RandomGenerator random, boolean hard) {
+        int count = hard ? random.nextInt(5, 7) : random.nextInt(3, 5);
+        var allowed = new ArrayList<>(SLIPS.stream().filter(Slip::allowed).toList());
+        var excluded = new ArrayList<>(SLIPS.stream().filter(s -> !s.allowed()).toList());
+        java.util.Collections.shuffle(allowed, random);
+        java.util.Collections.shuffle(excluded, random);
+        int skip = hard ? random.nextInt(1, 3) : 1;   // 빼야 할 영수증 수
+        var picked = new ArrayList<Slip>();
+        picked.addAll(allowed.subList(0, count - skip));
+        picked.addAll(excluded.subList(0, skip));
+        java.util.Collections.shuffle(picked, random);
+        var items = new ArrayList<Map<String, Object>>();
+        long sum = 0;
+        for (var slip : picked) {
+            long amount = random.nextInt(2, 16) * 1_000L;   // 2천~1만5천 원, 천 원 단위(암산하기 쉽게)
+            if (slip.allowed()) sum += amount;
+            items.add(Map.of("name", slip.name(), "amountWon", amount));
+        }
+        var data = new LinkedHashMap<String, Object>();
+        data.put("drafter", DRAFTERS.get(random.nextInt(DRAFTERS.size())));
+        data.put("items", items);
+        data.put("rule", SLIP_RULE);
+        return new Made("receipt", "영수증 정산 · " + data.get("drafter"), data, Long.toString(sum),
+                "정산 금액이 맞지 않습니다. 술·담배·개인 물품을 뺐는지 보세요.");
     }
 
     // ── 메일 분류 ─────────────────────────────────────────

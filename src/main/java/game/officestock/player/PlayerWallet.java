@@ -211,6 +211,13 @@ public final class PlayerWallet {
         completedTasks = taskNumber;
     }
 
+    /** 업무 성과급(오늘의 실적 목표). 현금과 업무 수입에 더한다. */
+    public void rewardBonus(long bonusWon) {
+        if (bonusWon <= 0) return;
+        cashWon = Math.addExact(cashWon, bonusWon);
+        workIncomeWon = Math.addExact(workIncomeWon, bonusWon);
+    }
+
     /** 비상 대출: 현금을 받고, 퇴근 정산에서 원리금을 뺀다. 자격(순자산 기준)은 호출하는 쪽이 확인한다. */
     public void takeLoan(long amountWon, long repayWon) {
         if (loanRepayWon > 0) throw new IllegalStateException("비상 대출은 한 판에 한 번만 받을 수 있습니다.");

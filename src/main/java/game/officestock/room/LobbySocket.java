@@ -208,6 +208,10 @@ public class LobbySocket extends TextWebSocketHandler {
 
         // 아래는 한 판의 상태. 같은 방에서 다시 하면 nextRound()로 새로 만든다.
         final Map<UUID, WorkDesk> desks = new HashMap<>();
+        /** 사람별 다음 긴급 업무 시각(판 경과 초). */
+        final Map<UUID, Long> nextUrgent = new HashMap<>();
+        /** 퇴근 결과에 보여 줄 업무 실적(이름별). */
+        Map<String, Map<String, Object>> workResults = Map.of();
         /** 걸려 있는 지정가 주문(먼저 건 순서). */
         final List<PendingOrder> orders = new ArrayList<>();
         int nextOrderId = 1;
@@ -263,6 +267,8 @@ public class LobbySocket extends TextWebSocketHandler {
         void nextRound(Market freshMarket) {
             round++;
             desks.clear();
+            nextUrgent.clear();
+            workResults = Map.of();
             leaks.clear();
             postsSent.clear();
             orders.clear();
@@ -668,8 +674,12 @@ public class LobbySocket extends TextWebSocketHandler {
         long now = System.nanoTime();
         // 잠시 연결이 끊긴 사람도 참가자다. 돌아오면 자기 책상에서 이어서 한다.
         for (var player : players) {
-            var desk = lobby.desks.computeIfAbsent(player, id ->
-                    new WorkDesk(startingCashWon, workRewardWon, tradeFeeBps, now, lobby.tutorial != null));
+            var desk = lobby.desks.computeIfAbsent(player, id -> {
+                var made = new WorkDesk(startingCashWon, workRewardWon, tradeFeeBps, now, lobby.tutorial != null);
+                int goal = goalTasks(lobby.sessionSeconds);
+                made.setGoal(goal, goal * GOAL_BONUS_PER_TASK_WON);
+                return made;
+            });
             if (lobby.tutorial != null) {
                 desk.observeView(false, now);
                 lobby.patrol.seats.get(player).suspicion = 25;
@@ -709,6 +719,12 @@ public class LobbySocket extends TextWebSocketHandler {
             timing = desk.submit(Long.parseLong(fields[1]), fields[2], System.nanoTime());
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("업무 번호를 확인하세요.");
+        } catch (WorkDesk.WrongAnswer e) {
+            // 틀리면 부장님 눈에 띈다(찍기 방지). 수당이 절반으로 준 것도 화면에 바로 보여 준다.
+            var lobby = member.lobby();
+            if (lobby.tutorial == null) lobby.patrol.raise(member.player(), WRONG_ANSWER_SUSPICION, lobby.tick / TICKS_PER_PATROL_BEAT);
+            sendDesk(session, desk);
+            throw e;
         }
         if (timing != null) {
             member.lobby().patrol.onWorkDone(member.player());
@@ -899,6 +915,61 @@ public class LobbySocket extends TextWebSocketHandler {
                     "message", label + "이(가) 비상 대출 " + String.format("%,d", amount) + "원을 받았습니다."));
         }
         broadcastMarket(lobby);
+    }
+
+    /** 틀린 업무 한 번에 오르는 업무 게이지. */
+    static final double WRONG_ANSWER_SUSPICION = 10;
+    /** 긴급 업무: 제한 시간(초), 놓치면 오르는 업무 게이지, 다음 긴급 업무까지 간격(초). */
+    static final int URGENT_SECONDS = 30;
+    static final double URGENT_MISS_SUSPICION = 15;
+    static final int URGENT_FIRST_MIN = 45, URGENT_FIRST_MAX = 90, URGENT_GAP_MIN = 70, URGENT_GAP_MAX = 130;
+    /** 오늘의 실적 목표: 이만큼(초)에 한 건, 최소 5건. 채우면 건당 이만큼 성과급. */
+    static final int GOAL_SECONDS_PER_TASK = 36;
+    static final long GOAL_BONUS_PER_TASK_WON = 2_000;
+
+    static int goalTasks(long sessionSeconds) {
+        return Math.max(5, (int) Math.round(sessionSeconds / (double) GOAL_SECONDS_PER_TASK));
+    }
+
+    /**
+     * 긴급 업무(부장님 지시): 사람마다 70~130초 간격으로 지금 업무에 30초 마감을 건다. 끝내면 그 건 수당 두 배,
+     * 놓치면 업무 게이지가 오른다. 점심시간(부장님 자리 비움), 훈계 중, 연결이 끊긴 사람, 튜토리얼은 건너뛴다.
+     */
+    private void advanceUrgent(Lobby lobby) throws IOException {
+        if (lobby.tutorial != null || lobby.finished || !lobby.started()) return;
+        long second = lobby.tick * Market.TICK_SECONDS;
+        long beat = lobby.tick / TICKS_PER_PATROL_BEAT;
+        for (var entry : lobby.desks.entrySet()) {
+            var player = entry.getKey();
+            var desk = entry.getValue();
+            var session = lobby.clients.get(player);
+            var seat = lobby.patrol.seats.get(player);
+            boolean blocked = session == null || seat == null || !seat.present || seat.view == Patrol.View.MEETING
+                    || lobby.lunchTime();
+            if (blocked) desk.postponeUrgent(Market.TICK_SECONDS);   // 할 수 없는 동안은 시간이 가지 않는다
+            if (desk.expireUrgent(second)) {
+                lobby.patrol.raise(player, URGENT_MISS_SUSPICION, beat);
+                if (session != null) {
+                    send(session, Map.of("type", "notice", "message", "긴급 업무를 놓쳤어요. 부장님이 언짢아해요(업무 게이지 +15)."));
+                    sendDesk(session, desk);
+                }
+                continue;
+            }
+            long next = lobby.nextUrgent.computeIfAbsent(player,
+                    id -> second + random.nextInt(URGENT_FIRST_MIN, URGENT_FIRST_MAX + 1));
+            if (second < next) continue;
+            // 마감이 점심시간이나 퇴근에 걸리지 않을 때만 건다.
+            long urgentTicks = URGENT_SECONDS / Market.TICK_SECONDS;
+            boolean clearOfLunch = lobby.tick + urgentTicks < lobby.lunchStartTick || lobby.tick >= lobby.lunchEndTick;
+            boolean available = !blocked && !lobby.bossAway() && clearOfLunch
+                    && lobby.tick + urgentTicks < lobby.sessionTicks;
+            lobby.nextUrgent.put(player, second + (available ? random.nextInt(URGENT_GAP_MIN, URGENT_GAP_MAX + 1) : 15));
+            if (available && desk.startUrgent(second, URGENT_SECONDS)) {
+                send(session, Map.of("type", "notice", "message",
+                        "부장님: \"급한 건이야! " + URGENT_SECONDS + "초 안에 처리해.\" 지금 업무가 긴급 업무가 됐어요(수당 2배)."));
+                sendDesk(session, desk);
+            }
+        }
     }
 
     private void sendDesk(WebSocketSession session, WorkDesk desk) throws IOException {
@@ -1192,6 +1263,7 @@ public class LobbySocket extends TextWebSocketHandler {
                     advanceMarket(lobby);
                     try {
                         announceLimit(lobby);
+                        advanceUrgent(lobby);
                         announceMeetings(lobby);
                         for (var player : lobby.deskChanged) {
                             var client = lobby.clients.get(player);
@@ -1427,6 +1499,20 @@ public class LobbySocket extends TextWebSocketHandler {
             var desk = lobby.desks.get(player);
             if (desk != null) desksByPlayer.put(lobby.labels.get(player), desk);
         }
+        // 오늘의 실적 목표를 채운 사람은 정산 전에 성과급을 받는다(현금·업무 수당에 들어간다).
+        var workResults = new HashMap<String, Map<String, Object>>();
+        desksByPlayer.forEach((label, desk) -> {
+            long bonus = desk.payGoalBonus();
+            if (desk.goalTasks() <= 0) return;
+            var view = new LinkedHashMap<String, Object>();
+            view.put("goalTasks", desk.goalTasks());
+            view.put("completedTasks", desk.wallet().balance().completedTasks());
+            view.put("goalBonusWon", bonus);
+            view.put("urgentDone", desk.urgentDone());
+            view.put("urgentMissed", desk.urgentMissed());
+            workResults.put(label, view);
+        });
+        lobby.workResults = workResults;
         lobby.standings = Settlement.standings(desksByPlayer, lobby.market);
         var closing = Settlement.withClosingReturns(lobby.trades, lobby.market, tradeFeeBps);
         lobby.trades.clear();
@@ -1500,7 +1586,7 @@ public class LobbySocket extends TextWebSocketHandler {
 
     private void sendResult(Lobby lobby, UUID player, WebSocketSession session) throws IOException {
         var message = new LinkedHashMap<String, Object>(Map.of("type", "result", "you", lobby.labels.get(player),
-                "standings", lobby.standings, "awards", lobby.awards, "trades", lobby.trades,
+                "standings", lobby.standings, "awards", lobby.awards, "trades", lobby.trades, "work", lobby.workResults,
                 "news", lobby.market.history(), "leaks", lobby.leaks, "startingCashWon", startingCashWon));
         // 혼자 하기: 이달 같은 길이 판들 중 상위 몇 %인지, 명예의 전당에 올렸는지.
         if (lobby.soloRun != null) {
