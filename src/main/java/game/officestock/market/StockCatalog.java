@@ -137,6 +137,15 @@ public record StockCatalog(List<Stock> stocks) {
                 .filter(s -> chosen.contains(s.derived() ? s.underlying() : s.id())).toList());
     }
 
+    /** 레버리지·인버스 상품을 합쳐 최대 limit개를 뽑고 목록 순서를 유지한다. */
+    public StockCatalog limitDerived(int limit, RandomGenerator random) {
+        var candidates = new ArrayList<>(stocks.stream().filter(Stock::derived).toList());
+        if (candidates.size() <= limit) return this;
+        Collections.shuffle(candidates, random);
+        var selected = new HashSet<>(candidates.subList(0, limit));
+        return new StockCatalog(stocks.stream().filter(s -> !s.derived() || selected.contains(s)).toList());
+    }
+
     /**
      * 풀 깊이를 multiplier배로 늘린 종목 목록(풀 주식 수만 늘고 시작가는 그대로). 깊을수록 같은 주문에 가격이 덜 밀린다.
      * 뉴스·찌라시·세력·부장님 매매의 가격 움직임은 비율로 정해지므로 깊이와 상관없다.
