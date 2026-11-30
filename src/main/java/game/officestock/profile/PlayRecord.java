@@ -1,0 +1,87 @@
+package game.officestock.profile;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+import java.time.Instant;
+
+/** 한 판에서 한 플레이어의 결과. 관리자 페이지용 기록이다(화면에는 보내지 않는다). */
+@Entity
+@Table(name = "play_record")
+public class PlayRecord {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(nullable = false)
+    private Instant finishedAt;
+    @Column(nullable = false)
+    private String room;
+    @Column(nullable = false)
+    private String mode;
+    private int sessionSeconds;
+    private int playerCount;
+    @Column(nullable = false)
+    private String player;
+    private int rank;
+    private long startingCashWon;
+    private long netWorthWon;
+    private double returnPercent;
+    private boolean bankrupt;
+    private long workIncomeWon;
+    private int completedTasks;
+    private int wrongAnswers;
+    private int meetings;
+    private int trades;
+    private long loanWon;
+
+    protected PlayRecord() {}
+
+    /**
+     * @param mode "solo" 또는 "multi" @param room 방 코드(두 번째 판부터 "123456-2")
+     * @param meetings 부장님께 불려 간 횟수 @param trades 체결된 매매 수 @param loanWon 비상 대출 상환액(안 받았으면 0)
+     */
+    public PlayRecord(Instant finishedAt, String room, String mode, int sessionSeconds, int playerCount, String player,
+                      int rank, long startingCashWon, long netWorthWon, boolean bankrupt, long workIncomeWon,
+                      int completedTasks, int wrongAnswers, int meetings, int trades, long loanWon) {
+        this.finishedAt = finishedAt;
+        this.room = room;
+        this.mode = mode;
+        this.sessionSeconds = sessionSeconds;
+        this.playerCount = playerCount;
+        this.player = player;
+        this.rank = rank;
+        this.startingCashWon = startingCashWon;
+        this.netWorthWon = netWorthWon;
+        this.returnPercent = startingCashWon == 0 ? 0 : (netWorthWon - startingCashWon) * 100.0 / startingCashWon;
+        this.bankrupt = bankrupt;
+        this.workIncomeWon = workIncomeWon;
+        this.completedTasks = completedTasks;
+        this.wrongAnswers = wrongAnswers;
+        this.meetings = meetings;
+        this.trades = trades;
+        this.loanWon = loanWon;
+    }
+
+    public Long getId() { return id; }
+    public Instant getFinishedAt() { return finishedAt; }
+    public String getRoom() { return room; }
+    public String getMode() { return mode; }
+    public int getSessionSeconds() { return sessionSeconds; }
+    public int getPlayerCount() { return playerCount; }
+    public String getPlayer() { return player; }
+    public int getRank() { return rank; }
+    public long getStartingCashWon() { return startingCashWon; }
+    public long getNetWorthWon() { return netWorthWon; }
+    public double getReturnPercent() { return returnPercent; }
+    public boolean isBankrupt() { return bankrupt; }
+    public long getWorkIncomeWon() { return workIncomeWon; }
+    public int getCompletedTasks() { return completedTasks; }
+    public int getWrongAnswers() { return wrongAnswers; }
+    public int getMeetings() { return meetings; }
+    public int getTrades() { return trades; }
+    public long getLoanWon() { return loanWon; }
+}

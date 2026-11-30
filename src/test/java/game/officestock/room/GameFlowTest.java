@@ -276,6 +276,14 @@ class GameFlowTest {
                 """, Integer.class, "테스터" + tag);
         assertThat(saved).isEqualTo(1);
 
+        // 관리자 페이지용 기록은 회원·비회원 모두 한 줄씩 남는다.
+        var played = jdbc.queryForList("""
+                SELECT player, mode, player_count, trades FROM play_record WHERE room = ? ORDER BY rank
+                """, code);
+        assertThat(played).extracting(r -> r.get("player")).containsExactlyInAnyOrder("테스터" + tag, "손님" + tag);
+        assertThat(played).allMatch(r -> r.get("mode").equals("multi") && ((Number) r.get("player_count")).intValue() == 2);
+        assertThat(played).anyMatch(r -> ((Number) r.get("trades")).intValue() >= 1);
+
         // 다른 접속에서 열쇠로 자동 로그인
         var again = connect();
         assertThat(again.request("AUTOLOGIN " + token, "profile").path("name").asText()).isEqualTo("테스터" + tag);

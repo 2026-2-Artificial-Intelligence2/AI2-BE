@@ -186,6 +186,7 @@ java -jar build/libs/office-stock.jar --game.allowed-origins='http://localhost:*
 | `game.boss-llm-reasoning` | `none` | OpenAI 추론 강도(`none`·`low`·`medium`·`high`·`xhigh`). none이 빠르고 싸며 조금 엉성한 판단이 오히려 재미있다. |
 | `game.boss-llm-anthropic-model` | `claude-haiku-5-5` | Claude 모델 |
 | `game.boss-llm-max-calls` | 40 | 한 판에 묻는 최대 횟수(비용 상한). 넘으면 규칙으로 판단한다. |
+| `game.admin-token` | 비어 있음(`ADMIN_TOKEN`) | 관리자 페이지(`/admin`) 데이터 토큰. 비우면 데이터가 막힌다. |
 | `game.stocks-per-game` | `12` | 한 판에 무작위로 상장하는 일반 종목 수(0이면 전부). 기초 종목이 뽑힌 레버리지 종목은 따로 더해진다. |
 | `game.stock-catalog` | `classpath:market/stocks.json` | 종목 목록 |
 | `game.news-catalog` | `classpath:market/news.json` | 뉴스와 찌라시 문구 |

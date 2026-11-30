@@ -9,6 +9,8 @@ import game.officestock.market.StockCatalog;
 import game.officestock.market.StockPool;
 import game.officestock.player.PlayerWallet;
 import game.officestock.player.WorkDesk;
+import game.officestock.profile.PlayRecord;
+import game.officestock.profile.PlayRecordService;
 import game.officestock.profile.ProfileService;
 import game.officestock.profile.ResultService;
 import jakarta.annotation.PreDestroy;
@@ -29,6 +31,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
@@ -100,6 +103,8 @@ public class LobbySocket extends TextWebSocketHandler {
     private final com.fasterxml.jackson.databind.JsonNode voiceIceServers;
     private final ProfileService profiles;
     private final ResultService results;
+    /** 판마다 플레이어 기록(관리자 페이지용). 없으면(일부 테스트) 남기지 않는다. */
+    private PlayRecordService playRecords;
     private final BossBrain bossBrain;
     /** 세션에 붙여 두는 로그인한 프로필(ProfileService.View). */
     private static final String PROFILE = "profile";
@@ -299,6 +304,30 @@ public class LobbySocket extends TextWebSocketHandler {
     /** 걸어 둔 지정가 주문. reservedWon은 매수 주문에 묶은 현금(가격×수량). */
     private record PendingOrder(int id, UUID player, String symbol, boolean buy, long limitWon, long quantity,
                                 long reservedWon, long placedSecond) {}
+
+    @Autowired(required = false)
+    void setPlayRecords(PlayRecordService playRecords) {
+        this.playRecords = playRecords;
+    }
+
+    /** 관리자 페이지에 보여 줄 지금 열린 방. 잠그지 않고 읽으므로 숫자는 조금 늦을 수 있다. */
+    public List<Map<String, Object>> roomsView() {
+        var views = new ArrayList<Map<String, Object>>();
+        for (var lobby : rooms.values()) {
+            var view = new LinkedHashMap<String, Object>();
+            view.put("code", lobby.logName());
+            view.put("mode", lobby.tutorial != null ? "tutorial" : lobby.solo ? "solo" : "multi");
+            view.put("state", lobby.finished ? "finished" : lobby.started() ? "playing" : "lobby");
+            view.put("players", lobby.labels.size());
+            view.put("connected", lobby.clients.size());
+            view.put("names", List.copyOf(lobby.labels.values()));
+            view.put("elapsedSeconds", lobby.tick * Market.TICK_SECONDS);
+            view.put("sessionSeconds", lobby.sessionSeconds);
+            views.add(view);
+        }
+        views.sort((a, b) -> String.valueOf(a.get("code")).compareTo(String.valueOf(b.get("code"))));
+        return views;
+    }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws IOException {
@@ -1339,6 +1368,7 @@ public class LobbySocket extends TextWebSocketHandler {
         log.info("방 {} 퇴근 정산: {}", lobby.logName(), lobby.standings);
         desksByPlayer.forEach((label, desk) -> playtest.summary(lobby.logName(), label, desk.timings()));
         saveResults(lobby);
+        savePlayRecords(lobby, desksByPlayer, meetings);
         for (var entry : lobby.clients.entrySet()) sendResult(lobby, entry.getKey(), entry.getValue());
     }
 
@@ -1369,6 +1399,28 @@ public class LobbySocket extends TextWebSocketHandler {
                     lobby.standings.size(), entries);
         } catch (RuntimeException e) {
             log.warn("방 {} 결과 저장 실패", lobby.logName(), e);
+        }
+    }
+
+    /** 플레이어마다 이번 판 기록을 한 줄씩 남긴다(튜토리얼 제외). 저장에 실패해도 정산은 그대로 보낸다. */
+    private void savePlayRecords(Lobby lobby, Map<String, WorkDesk> desks, Map<String, Integer> meetings) {
+        if (playRecords == null || lobby.tutorial != null || lobby.standings.isEmpty()) return;
+        var now = Instant.now();
+        var trades = new HashMap<String, Integer>();
+        for (var trade : lobby.trades) trades.merge(trade.player(), 1, Integer::sum);
+        var played = new ArrayList<PlayRecord>();
+        for (var s : lobby.standings) {
+            var desk = desks.get(s.player());
+            int wrong = desk == null ? 0 : desk.timings().stream().mapToInt(WorkDesk.TaskTiming::wrongAnswers).sum();
+            played.add(new PlayRecord(now, lobby.logName(), lobby.solo ? "solo" : "multi", (int) lobby.sessionSeconds,
+                    lobby.standings.size(), s.player(), s.rank(), startingCashWon, s.netWorthWon(), s.bankrupt(),
+                    s.workIncomeWon(), (int) s.completedTasks(), wrong, meetings.getOrDefault(s.player(), 0),
+                    trades.getOrDefault(s.player(), 0), s.loanRepayWon()));
+        }
+        try {
+            playRecords.saveAll(played);
+        } catch (RuntimeException e) {
+            log.warn("방 {} 플레이 기록 저장 실패", lobby.logName(), e);
         }
     }
 
