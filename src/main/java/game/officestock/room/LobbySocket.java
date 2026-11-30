@@ -9,6 +9,8 @@ import game.officestock.market.StockCatalog;
 import game.officestock.market.StockPool;
 import game.officestock.player.PlayerWallet;
 import game.officestock.player.WorkDesk;
+import game.officestock.profile.PlayRecord;
+import game.officestock.profile.PlayRecordService;
 import game.officestock.profile.ProfileService;
 import game.officestock.profile.ResultService;
 import jakarta.annotation.PreDestroy;
@@ -29,6 +31,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
@@ -69,6 +72,12 @@ public class LobbySocket extends TextWebSocketHandler {
     private static final long EMPTY_ROOM_GRACE_NANOS = TimeUnit.MINUTES.toNanos(5);
 
     private final Map<String, Lobby> rooms = new ConcurrentHashMap<>();
+    /** 지금 연결된 모든 화면(방에 들어가지 않은 화면 포함). 점검 공지를 보낸다. */
+    private final java.util.Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
+    /** 점검 대기 중이면 공지 문구, 아니면 null. 이 동안 새 방·새 판을 받지 않는다(진행 중인 판은 끝까지 한다). */
+    private volatile String maintenance;
+    /** 세션에 붙여 두는 기기 열쇠 해시(DEVICE 명령). */
+    private static final String DEVICE = "device";
     private final SecureRandom random = new SecureRandom();
     private final ObjectMapper json;
     private final ScheduledExecutorService reaper = Executors.newSingleThreadScheduledExecutor(
@@ -100,6 +109,8 @@ public class LobbySocket extends TextWebSocketHandler {
     private final com.fasterxml.jackson.databind.JsonNode voiceIceServers;
     private final ProfileService profiles;
     private final ResultService results;
+    /** 판마다 플레이어 기록(관리자 페이지용). 없으면(일부 테스트) 남기지 않는다. */
+    private PlayRecordService playRecords;
     private final BossBrain bossBrain;
     /** 세션에 붙여 두는 로그인한 프로필(ProfileService.View). */
     private static final String PROFILE = "profile";
@@ -178,6 +189,8 @@ public class LobbySocket extends TextWebSocketHandler {
          * 누가 나가도 다른 사람의 이름은 그대로다.
          */
         final Map<UUID, String> labels = new HashMap<>();
+        /** 플레이어별 기기 열쇠 해시(보낸 화면만). 판 기록에 이름#꼬리표로 남긴다. */
+        final Map<UUID, String> devices = new ConcurrentHashMap<>();
         int nextLabel = 1;
         /** 마이크 소리 크기(0~100). 브라우저가 재서 보내고, 연결이 끊기면 지운다. */
         final Map<UUID, Integer> micLevels = new HashMap<>();
@@ -300,9 +313,76 @@ public class LobbySocket extends TextWebSocketHandler {
     private record PendingOrder(int id, UUID player, String symbol, boolean buy, long limitWon, long quantity,
                                 long reservedWon, long placedSecond) {}
 
+    @Autowired(required = false)
+    void setPlayRecords(PlayRecordService playRecords) {
+        this.playRecords = playRecords;
+    }
+
+    /** 관리자 페이지에 보여 줄 지금 열린 방. 잠그지 않고 읽으므로 숫자는 조금 늦을 수 있다. */
+    public List<Map<String, Object>> roomsView() {
+        var views = new ArrayList<Map<String, Object>>();
+        for (var lobby : rooms.values()) {
+            var view = new LinkedHashMap<String, Object>();
+            view.put("code", lobby.logName());
+            view.put("mode", lobby.tutorial != null ? "tutorial" : lobby.solo ? "solo" : "multi");
+            view.put("state", lobby.finished ? "finished" : lobby.started() ? "playing" : "lobby");
+            view.put("players", lobby.labels.size());
+            view.put("connected", lobby.clients.size());
+            view.put("names", List.copyOf(lobby.labels.values()));
+            view.put("elapsedSeconds", lobby.tick * Market.TICK_SECONDS);
+            view.put("sessionSeconds", lobby.sessionSeconds);
+            views.add(view);
+        }
+        views.sort((a, b) -> String.valueOf(a.get("code")).compareTo(String.valueOf(b.get("code"))));
+        return views;
+    }
+
+    /** 점검 대기를 시작한다: 새 방·새 판을 막고, 접속한 모든 화면에 공지를 보낸다. */
+    public void startMaintenance(String message) {
+        maintenance = message == null || message.isBlank() ? DEFAULT_MAINTENANCE : message.strip();
+        log.info("점검 대기 시작: {}", maintenance);
+        announceMaintenance();
+    }
+
+    /** 점검 대기를 푼다(배포를 그만뒀을 때). 서버를 다시 켜면 저절로 풀린다. */
+    public void stopMaintenance() {
+        maintenance = null;
+        log.info("점검 대기 해제");
+        announceMaintenance();
+    }
+
+    public String maintenance() {
+        return maintenance;
+    }
+
+    static final String DEFAULT_MAINTENANCE = "곧 서버 점검이 있어요. 진행 중인 판은 끝까지 할 수 있고, 새 방은 점검이 끝난 뒤에 만들 수 있어요.";
+
+    private void announceMaintenance() {
+        var message = new HashMap<String, Object>();
+        message.put("type", "maintenance");
+        message.put("message", maintenance);
+        for (var session : sessions) {
+            try {
+                send(session, message);
+            } catch (IOException | RuntimeException e) {
+                log.debug("점검 공지 전송 실패", e);
+            }
+        }
+    }
+
+    private void refuseDuringMaintenance() {
+        if (maintenance != null) throw new IllegalStateException("곧 서버 점검이 있어요. 점검이 끝나면 다시 와 주세요.");
+    }
+
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws IOException {
-        send(session, Map.of("type", "hello", "requestIds", true));
+        sessions.add(session);
+        var hello = new HashMap<String, Object>();
+        hello.put("type", "hello");
+        hello.put("requestIds", true);
+        hello.put("device", true);   // DEVICE 명령을 받는다(화면이 기기 열쇠를 보낸다)
+        if (maintenance != null) hello.put("maintenance", maintenance);
+        send(session, hello);
     }
 
     @Override
@@ -352,6 +432,14 @@ public class LobbySocket extends TextWebSocketHandler {
 
     private void handleCommand(WebSocketSession session, String command) throws IOException {
         var member = (Membership) session.getAttributes().get(MEMBERSHIP);
+        if (command.startsWith("DEVICE ")) {
+            // 기기 열쇠: 원문은 버리고 해시만 세션에 둔다. 판 기록에서 이름#꼬리표로 사람을 구분한다.
+            var hash = ResultService.deviceHash(command.substring(7).strip());
+            if (hash == null) throw new IllegalArgumentException("기기 정보를 확인할 수 없습니다.");
+            session.getAttributes().put(DEVICE, hash);
+            if (member != null) member.lobby().devices.put(member.player(), hash);
+            return;
+        }
         if (command.startsWith("PROFILE ")) {
             profileCommand(session, command.substring(8).strip(), member != null);
             return;
@@ -402,6 +490,7 @@ public class LobbySocket extends TextWebSocketHandler {
                 }
                 if (command.equals("RESTART")) {
                     if (!lobby.finished) throw new IllegalStateException("퇴근한 뒤에 다시 할 수 있습니다.");
+                    refuseDuringMaintenance();
                     lobby.game.reset(member.player());
                     lobby.nextRound(newMarket(lobby.sessionSeconds, lobby.solo));
                     log.info("방 {} {}번째 판 대기", lobby.code, lobby.round);
@@ -499,11 +588,26 @@ public class LobbySocket extends TextWebSocketHandler {
                 if (!command.equals("START")) {
                     throw new IllegalStateException("이미 방에 입장했습니다.");
                 }
+                refuseDuringMaintenance();
                 start(lobby, member.player());
             } finally {
                 lobby.lock.unlock();
             }
-        } else if (command.equals("CREATE")) {
+        } else if (command.equals("CREATE") || command.equals("TUTORIAL") || command.equals("SOLO")
+                || command.startsWith("SOLO ") || command.startsWith("JOIN ")) {
+            refuseDuringMaintenance();
+            startOrJoin(session, command);
+        } else if (command.startsWith("RESUME ")) {
+            var fields = command.split("\\s+");
+            if (fields.length != 3) throw new IllegalArgumentException("재접속 정보가 올바르지 않습니다.");
+            resume(session, fields[1], fields[2]);
+        } else {
+            throw new IllegalStateException("방을 만들거나 초대 코드를 입력하세요.");
+        }
+    }
+
+    private void startOrJoin(WebSocketSession session, String command) throws IOException {
+        if (command.equals("CREATE")) {
             create(session, false, sessionSeconds);
         } else if (command.equals("TUTORIAL")) {
             var lobby = create(session, true, 600, new Tutorial());
@@ -515,14 +619,8 @@ public class LobbySocket extends TextWebSocketHandler {
             }
         } else if (command.equals("SOLO") || command.startsWith("SOLO ")) {
             solo(session, command.substring(4).strip());
-        } else if (command.startsWith("JOIN ")) {
-            join(session, command.substring(5).strip().toUpperCase(Locale.ROOT));
-        } else if (command.startsWith("RESUME ")) {
-            var fields = command.split("\\s+");
-            if (fields.length != 3) throw new IllegalArgumentException("재접속 정보가 올바르지 않습니다.");
-            resume(session, fields[1], fields[2]);
         } else {
-            throw new IllegalStateException("방을 만들거나 초대 코드를 입력하세요.");
+            join(session, command.substring(5).strip().toUpperCase(Locale.ROOT));
         }
     }
 
@@ -1339,6 +1437,7 @@ public class LobbySocket extends TextWebSocketHandler {
         log.info("방 {} 퇴근 정산: {}", lobby.logName(), lobby.standings);
         desksByPlayer.forEach((label, desk) -> playtest.summary(lobby.logName(), label, desk.timings()));
         saveResults(lobby);
+        savePlayRecords(lobby, desksByPlayer, meetings);
         for (var entry : lobby.clients.entrySet()) sendResult(lobby, entry.getKey(), entry.getValue());
     }
 
@@ -1369,6 +1468,33 @@ public class LobbySocket extends TextWebSocketHandler {
                     lobby.standings.size(), entries);
         } catch (RuntimeException e) {
             log.warn("방 {} 결과 저장 실패", lobby.logName(), e);
+        }
+    }
+
+    /** 플레이어마다 이번 판 기록을 한 줄씩 남긴다(튜토리얼 제외). 저장에 실패해도 정산은 그대로 보낸다. */
+    private void savePlayRecords(Lobby lobby, Map<String, WorkDesk> desks, Map<String, Integer> meetings) {
+        if (playRecords == null || lobby.tutorial != null || lobby.standings.isEmpty()) return;
+        var now = Instant.now();
+        var trades = new HashMap<String, Integer>();
+        for (var trade : lobby.trades) trades.merge(trade.player(), 1, Integer::sum);
+        var deviceByLabel = new HashMap<String, String>();
+        lobby.labels.forEach((id, label) -> {
+            var device = lobby.devices.get(id);
+            if (device != null) deviceByLabel.put(label, device);
+        });
+        var played = new ArrayList<PlayRecord>();
+        for (var s : lobby.standings) {
+            var desk = desks.get(s.player());
+            int wrong = desk == null ? 0 : desk.timings().stream().mapToInt(WorkDesk.TaskTiming::wrongAnswers).sum();
+            played.add(new PlayRecord(now, lobby.logName(), lobby.solo ? "solo" : "multi", (int) lobby.sessionSeconds,
+                    lobby.standings.size(), s.player(), s.rank(), startingCashWon, s.netWorthWon(), s.bankrupt(),
+                    s.workIncomeWon(), (int) s.completedTasks(), wrong, meetings.getOrDefault(s.player(), 0),
+                    trades.getOrDefault(s.player(), 0), s.loanRepayWon()).withDevice(deviceByLabel.get(s.player())));
+        }
+        try {
+            playRecords.saveAll(played);
+        } catch (RuntimeException e) {
+            log.warn("방 {} 플레이 기록 저장 실패", lobby.logName(), e);
         }
     }
 
@@ -1561,6 +1687,8 @@ public class LobbySocket extends TextWebSocketHandler {
             }
             var previous = lobby.clients.put(player, session);
             session.getAttributes().put(MEMBERSHIP, new Membership(lobby, player));
+            var device = (String) session.getAttributes().get(DEVICE);
+            if (device != null) lobby.devices.put(player, device);
             lobby.offlineSince.remove(player);
             if (previous != null && previous != session) {
                 previous.getAttributes().remove(MEMBERSHIP);
@@ -1742,6 +1870,8 @@ public class LobbySocket extends TextWebSocketHandler {
         var guest = (String) session.getAttributes().get(GUEST);
         int number = lobby.nextLabel++;
         lobby.labels.put(player, profile != null ? profile.name() : guest != null ? guest : "P" + number);
+        var device = (String) session.getAttributes().get(DEVICE);
+        if (device != null) lobby.devices.put(player, device);
         if (profile != null) lobby.profileIds.put(player, profile.id());
         var bytes = new byte[18];
         random.nextBytes(bytes);
@@ -1777,6 +1907,7 @@ public class LobbySocket extends TextWebSocketHandler {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status)
             throws IOException {
+        sessions.remove(session);
         var member = (Membership) session.getAttributes().remove(MEMBERSHIP);
         if (member == null) return;
         var lobby = member.lobby();

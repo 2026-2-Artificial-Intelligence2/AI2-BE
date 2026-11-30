@@ -8,6 +8,7 @@
 - **화면 주소 허용:** 서버와 다른 주소에서 띄운 화면(예: Vite 개발 서버 `http://localhost:5173`)이 연결하려면 그 주소가 `game.allowed-origins` 설정에 있어야 한다. 기본값은 `http://localhost:*, http://127.0.0.1:*`이고, 서버와 같은 주소는 항상 허용된다. 배포한 프론트엔드 주소는 설정에 추가한다(예: `--game.allowed-origins=https://office-stock.example.com`). 허용되지 않은 주소는 연결 단계에서 403으로 거절된다.
 - **보내는 형식:** 클라이언트 → 서버는 **한 줄 텍스트 명령**이다(예: `BUY MOON 10`). 앞뒤 공백은 무시한다.
 - **받는 형식:** 서버 → 클라이언트는 **JSON 객체**이고, `type` 필드로 종류를 구분한다.
+- **hello:** 연결 직후 `{"type":"hello","requestIds":true,"device":true}`가 온다. 점검 대기 중이면 `"maintenance":"공지 문구"`가 붙는다. `device`가 true면 화면은 `DEVICE 기기열쇠`를 보낸다.
 - **요청 ID:** 연결 직후 `{"type":"hello","requestIds":true}`를 받으면 명령을 `{"requestId":"42","command":"LOAN 100"}` 형식으로 보낼 수 있다. ID는 연결 안에서 고유하게 정하며 영문, 숫자, 밑줄, 하이픈 1~64자다.
 - **성공:** JSON 요청에는 기존 결과 메시지에 이어 `{"type":"ack","requestId":"42"}`가 온다. 텍스트 명령은 기존 결과 메시지만 보낸다.
 - **실패:** `{"type":"error","command":"LOAN","requestId":"42","message":"…"}`가 온다. 텍스트 명령에 대한 오류에는 `requestId`가 없다. `command`는 명령 이름(예: `MIC`, `VOICE SIGNAL`)이고 `message`는 화면에 보여 줄 수 있는 한국어 문장이다.
@@ -59,6 +60,7 @@
 | `AUTOLOGIN 열쇠` | 방 밖 | 보관한 열쇠로 자동 로그인. 성공하면 `profile`(열쇠 없음), 실패하면 `profileFailed`(열쇠를 지우고 로그인 화면으로). |
 | `LOGOUT` | 방 밖 | 이 기기의 열쇠를 지운다. 다른 기기의 로그인은 그대로다. `loggedOut`이 온다. |
 | `GUEST 닉네임` | 방 밖 | 닉네임으로 한다. 이름 규칙만 본다(다른 사람·회원 이름과 겹쳐도 된다). `guest`가 온다. |
+| `DEVICE 기기열쇠` | 언제나 | 화면이 기기에 보관한 무작위 열쇠(영문·숫자·`_`·`-` 16~64자). 서버는 원문을 버리고 해시만 세션에 두며, 판 기록에 이름#꼬리표(명예의 전당과 같은 네 자리)로 남긴다. 답은 없고 모양이 틀리면 `error`. |
 | `PROFILE NAME 새이름` | 회원, 언제나 | 이름을 바꾼다. 이미 들어가 있는 방에서는 다음 방부터 바뀐다. |
 | `PROFILE CUSTOM {"hair":"red"}` | 회원, 언제나 | 꾸미기 설정 저장. JSON 객체, 2,000자 이내. 내용은 프론트엔드가 정한다. |
 | `PROFILE PASSWORD 새비밀번호` | 회원, 언제나 | 비밀번호를 바꾼다. `notice`가 온다. |
@@ -360,6 +362,15 @@
   {"minutes":5,"entries":[{"rank":1,"name":"김대리","tag":"4821","bestReturnPercent":12.34,"games":7,"averageReturnPercent":3.1}, …]},
   {"minutes":10,"entries":[]}, …]}
 ```
+
+### `maintenance` — 서버 점검 공지
+
+```json
+{"type":"maintenance","message":"곧 서버 점검이 있어요. 진행 중인 판은 끝까지 할 수 있고, 새 방은 점검이 끝난 뒤에 만들 수 있어요."}
+{"type":"maintenance","message":null}
+```
+
+관리자가 점검 대기를 켜거나 끄면 연결된 모든 화면(방 밖 포함)에 온다. `message`가 있으면 화면 위에 띄우고, null이면 지운다. 점검 대기 중에는 `CREATE`·`SOLO`·`TUTORIAL`·`JOIN`·`START`·`RESTART`가 "곧 서버 점검이 있어요…" `error`로 거절된다. 진행 중인 판은 끝까지 한다. 서버를 다시 켜면 점검 대기는 풀린다.
 
 ### `notice` — 사내 소식
 

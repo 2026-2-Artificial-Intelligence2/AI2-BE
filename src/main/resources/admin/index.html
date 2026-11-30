@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>부장님 몰래 · 관리자</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9; --panel: #fff; --line: #e3e6eb; --text: #1b1f27; --sub: #667085;
+    --accent: #4f46e5; --good: #0f9d58; --warn: #d97706; --bad: #e11d48; --track: #eceef2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111318; --panel: #1a1d24; --line: #2a2f3a; --text: #e8eaef; --sub: #98a0ae;
+            --accent: #8b8cf8; --good: #34c27a; --warn: #f0a540; --bad: #f2557a; --track: #262a33; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--line);
+           background: var(--panel); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 16px; margin: 0; }
+  header .spacer { flex: 1; }
+  header small { color: var(--sub); }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 24px 60px; display: grid; gap: 20px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  h2 .count { color: var(--sub); font-weight: 500; font-size: 13px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card .label { color: var(--sub); font-size: 12px; }
+  .card .value { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .card .detail { color: var(--sub); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: var(--track); border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .bar > div { height: 100%; background: var(--good); border-radius: 99px; transition: width .4s; }
+  .bar > div.mid { background: var(--warn); } .bar > div.high { background: var(--bad); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th { color: var(--sub); font-weight: 600; font-size: 12px; position: sticky; top: 0; background: var(--panel); }
+  th:first-child, td:first-child, td.left, th.left { text-align: left; }
+  tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  tr.clickable { cursor: pointer; }
+  .scroll { overflow: auto; max-height: 520px; }
+  .up { color: var(--bad); } .down { color: #2563eb; }
+  @media (prefers-color-scheme: dark) { .down { color: #6aa4ff; } }
+  .muted { color: var(--sub); }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600;
+         background: var(--track); color: var(--sub); }
+  .tag.solo { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+  .tag.multi { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+  .tag.playing { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .tag.ERROR { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
+  .tag.WARN { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+  input, select, button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
+                          border-radius: 8px; padding: 6px 10px; }
+  button { cursor: pointer; } button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .logs { display: grid; gap: 6px; max-height: 320px; overflow: auto; }
+  .log { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  .log .meta { color: var(--sub); font-size: 12px; display: flex; gap: 8px; align-items: center; }
+  .log .err { color: var(--bad); font-family: ui-monospace, monospace; font-size: 12px; margin-top: 2px; word-break: break-all; }
+  .login { max-width: 420px; margin: 12vh auto; }
+  .login p { color: var(--sub); }
+  .login form { display: flex; gap: 8px; } .login input { flex: 1; }
+  .error { color: var(--bad); margin-top: 8px; min-height: 1.5em; }
+  .empty { color: var(--sub); padding: 16px 0; text-align: center; }
+  .maintenance { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-color: var(--warn);
+                 background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
+  .maintenance.off { border-color: var(--line); background: var(--panel); }
+  .maintenance p { margin: 0; flex: 1; min-width: 240px; }
+  .tagnum { color: var(--sub); font-weight: 500; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } main { padding: 14px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>부장님 몰래 · 관리자</h1>
+  <span class="spacer"></span>
+  <small id="updated"></small>
+  <button id="logout" hidden>나가기</button>
+</header>
+
+<div id="login" class="login" hidden>
+  <section>
+    <h2>관리자 토큰</h2>
+    <p>서버 .env의 ADMIN_TOKEN 값을 넣으세요. 이 탭을 닫으면 다시 물어봐요.</p>
+    <form id="login-form">
+      <input id="token" type="password" autocomplete="off" placeholder="ADMIN_TOKEN" aria-label="관리자 토큰">
+      <button class="primary">들어가기</button>
+    </form>
+    <div class="error" id="login-error" role="alert"></div>
+  </section>
+</div>
+
+<main id="app" hidden>
+  <section class="maintenance off" id="maintenance-box">
+    <p id="maintenance-text"></p>
+    <input id="maintenance-message" type="text" maxlength="200" placeholder="공지 문구(비우면 기본 문구)" aria-label="점검 공지 문구" style="flex:1;min-width:220px">
+    <button id="maintenance-toggle"></button>
+  </section>
+
+  <section>
+    <h2>서버 상태 <span class="count" id="uptime"></span></h2>
+    <div class="cards" id="cards"></div>
+  </section>
+
+  <div class="two">
+    <section>
+      <h2>지금 열린 방 <span class="count" id="rooms-count"></span></h2>
+      <div class="scroll"><table>
+        <thead><tr><th>방</th><th class="left">모드</th><th class="left">상태</th><th>접속/인원</th><th>진행</th><th class="left">이름</th></tr></thead>
+        <tbody id="rooms"></tbody>
+      </table></div>
+    </section>
+    <section>
+      <h2>최근 경고·오류 <span class="count" id="log-count"></span></h2>
+      <div class="logs" id="logs"></div>
+    </section>
+  </div>
+
+  <section>
+    <h2>판 기록 요약 <span class="count" id="records-count"></span></h2>
+    <div class="scroll"><table>
+      <thead><tr><th>모드</th><th>근무 시간</th><th>판</th><th>기록(사람)</th><th>평균 수익률</th><th>평균 업무</th><th>평균 업무 수당</th><th>오답률</th></tr></thead>
+      <tbody id="summary"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>플레이어 <span class="count" id="players-count"></span></h2>
+    <div class="toolbar">
+      <input id="player-search" type="search" placeholder="이름 검색" aria-label="플레이어 이름 검색">
+      <span class="muted">같은 기기(이름#꼬리표)면 이름을 바꿔도 한 사람으로 묶어요. 기기 정보가 없는 예전 기록은 이름으로 묶어요. "이름#1234"·"#1234"로도 찾을 수 있고, 줄을 누르면 그 사람의 판만 보여요.</span>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>이름</th><th class="left">쓴 이름</th><th>판</th><th>혼자</th><th>평균 수익률</th><th>최고</th><th>최저</th><th>같이 1등</th><th>업무</th><th>오답률</th><th>업무 수당</th><th>면담</th><th>매매</th><th>파산</th><th>마지막</th></tr></thead>
+      <tbody id="players"></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>판 기록 <span class="count" id="list-count"></span></h2>
+    <div class="toolbar">
+      <input id="record-search" type="search" placeholder="이름 또는 이름#1234" aria-label="판 기록 이름 검색">
+      <span class="tag" id="device-filter" hidden></span>
+      <select id="record-mode" aria-label="모드">
+        <option value="">모든 모드</option><option value="solo">혼자 하기</option><option value="multi">같이 하기</option>
+      </select>
+      <button id="csv">CSV 받기</button>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr><th>끝난 시각</th><th>방</th><th class="left">모드</th><th>시간</th><th class="left">이름</th><th>순위</th><th>최종 자산</th><th>수익률</th><th>업무</th><th>오답</th><th>업무 수당</th><th>면담</th><th>매매</th><th>대출</th></tr></thead>
+      <tbody id="records"></tbody>
+    </table></div>
+    <div class="toolbar" style="margin-top:12px"><button id="more">더 보기</button></div>
+  </section>
+</main>
+
+<script>
+const KEY = 'office-stock-admin-token';
+const $ = id => document.getElementById(id);
+const won = n => Math.round(n).toLocaleString('ko-KR') + '원';
+const bytes = n => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + 'GB' : Math.round(n / (1 << 20)) + 'MB';
+const pct = n => (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+const minutes = s => s % 60 === 0 ? (s / 60) + '분' : s + '초';
+const time = iso => new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const duration = s => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + '일 ' : '') + (h ? h + '시간 ' : '') + m + '분'; };
+const modeName = { solo: '혼자', multi: '같이', tutorial: '튜토리얼' };
+const stateName = { lobby: '대기실', playing: '진행 중', finished: '퇴근' };
+
+let token = sessionStorage.getItem(KEY) || '';
+let recordOffset = 0, statusTimer = null;
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') node.className = v; else if (k === 'onclick') node.onclick = v; else node.setAttribute(k, v);
+  }
+  for (const c of children) node.append(c instanceof Node ? c : document.createTextNode(c ?? ''));
+  return node;
+}
+const td = (text, cls) => el('td', cls ? { class: cls } : {}, text);
+const signed = n => td(pct(n), n > 0 ? 'up' : n < 0 ? 'down' : '');
+const nameTag = (name, tag) => el('td', { class: 'left' }, name, tag ? el('span', { class: 'tagnum' }, '#' + tag) : '');
+let deviceFilter = null;   // { device, label }: 플레이어 줄을 눌러 그 기기만 볼 때
+
+async function api(path) {
+  const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
+  if (res.status === 401 || res.status === 404 || res.status === 429) {
+    const body = await res.json().catch(() => ({}));
+    throw Object.assign(new Error(res.status === 404 ? '서버에 ADMIN_TOKEN이 설정돼 있지 않아요.' : body.message || '들어갈 수 없어요.'), { auth: true });
+  }
+  if (!res.ok) throw new Error('서버 응답 ' + res.status);
+  return res;
+}
+
+function card(label, value, detail, ratio) {
+  const node = el('div', { class: 'card' }, el('div', { class: 'label' }, label), el('div', { class: 'value' }, value));
+  if (detail) node.append(el('div', { class: 'detail' }, detail));
+  if (ratio != null) {
+    const fill = el('div', { class: ratio > .85 ? 'high' : ratio > .65 ? 'mid' : '' });
+    fill.style.width = Math.min(100, ratio * 100).toFixed(1) + '%';
+    node.append(el('div', { class: 'bar' }, fill));
+  }
+  return node;
+}
+
+async function loadStatus() {
+  const s = await (await api('/admin/api/status')).json();
+  const sys = s.system;
+  const memUsed = sys.memTotalBytes - sys.memAvailableBytes;
+  const swapUsed = sys.swapTotalBytes - sys.swapFreeBytes;
+  const diskUsed = sys.diskTotalBytes - sys.diskFreeBytes;
+  $('cards').replaceChildren(
+    card('접속 중', s.playersOnline + '명', '열린 방 ' + s.rooms.length + '개'),
+    card('서버 메모리', bytes(memUsed) + ' / ' + bytes(sys.memTotalBytes), '남은 ' + bytes(sys.memAvailableBytes), memUsed / sys.memTotalBytes),
+    card('스왑', bytes(swapUsed) + ' / ' + bytes(sys.swapTotalBytes), null, sys.swapTotalBytes ? swapUsed / sys.swapTotalBytes : 0),
+    card('게임 서버(자바) 메모리', bytes(sys.heapUsedBytes) + ' / ' + bytes(sys.heapMaxBytes), '그 밖 ' + bytes(sys.nonHeapUsedBytes) + ' · 스레드 ' + sys.threads, sys.heapUsedBytes / sys.heapMaxBytes),
+    card('CPU', sys.cpuPercent == null ? '—' : sys.cpuPercent + '%', '게임 서버 ' + (sys.processCpuPercent ?? '—') + '% · 부하 ' + (sys.loadAverage >= 0 ? sys.loadAverage.toFixed(2) : '—') + ' / ' + sys.processors + '코어', (sys.cpuPercent ?? 0) / 100),
+    card('디스크', bytes(diskUsed) + ' / ' + bytes(sys.diskTotalBytes), null, diskUsed / sys.diskTotalBytes),
+    card('오늘 끝난 판 기록', s.recordsToday + '줄', '전체 ' + s.recordsTotal + '줄'),
+    card('경고 · 오류', s.warnings + ' · ' + s.errors, '서버를 켠 뒤'),
+  );
+  $('uptime').textContent = '켠 지 ' + duration(sys.uptimeSeconds);
+  const box = $('maintenance-box');
+  box.classList.toggle('off', !s.maintenance);
+  $('maintenance-text').textContent = s.maintenance
+    ? '점검 대기 중 · 새 방과 새 판을 막고 있어요. 진행 중인 판 ' + s.playingRooms + '개. 공지: ' + s.maintenance
+    : '점검 대기가 꺼져 있어요. 배포 스크립트(deploy.sh)가 켜고, 서버를 다시 켜면 저절로 꺼져요.';
+  $('maintenance-message').hidden = Boolean(s.maintenance);
+  $('maintenance-toggle').textContent = s.maintenance ? '점검 대기 끄기' : '점검 대기 켜기';
+  $('maintenance-toggle').dataset.on = s.maintenance ? '1' : '';
+
+  $('rooms-count').textContent = s.rooms.length + '개';
+  $('rooms').replaceChildren(...(s.rooms.length ? s.rooms.map(r => el('tr', {},
+    td(r.code), el('td', { class: 'left' }, el('span', { class: 'tag ' + r.mode }, modeName[r.mode] || r.mode)),
+    el('td', { class: 'left' }, el('span', { class: 'tag ' + r.state }, stateName[r.state] || r.state)),
+    td(r.connected + '/' + r.players),
+    td(r.state === 'playing' ? Math.floor(r.elapsedSeconds / 60) + ':' + String(r.elapsedSeconds % 60).padStart(2, '0') + ' / ' + minutes(r.sessionSeconds) : '—'),
+    td(r.names.join(', '), 'left'))) : [el('tr', {}, el('td', { colspan: 6, class: 'empty' }, '열린 방이 없어요'))]));
+
+  $('log-count').textContent = s.logs.length ? '최근 ' + s.logs.length + '개' : '';
+  $('logs').replaceChildren(...(s.logs.length ? s.logs.map(l => el('div', { class: 'log' },
+    el('div', { class: 'meta' }, el('span', { class: 'tag ' + l.level }, l.level), time(l.at), l.logger),
+    el('div', {}, l.message), l.error ? el('div', { class: 'err' }, l.error) : '')) : [el('div', { class: 'empty' }, '경고·오류가 없어요')]));
+
+  $('records-count').textContent = '전체 ' + s.recordsTotal + '줄';
+  $('summary').replaceChildren(...(s.summary.length ? s.summary.map(r => el('tr', {},
+    el('td', {}, el('span', { class: 'tag ' + r.mode }, modeName[r.mode] || r.mode)), td(minutes(r.sessionSeconds)),
+    td(r.rooms), td(r.records), signed(r.averageReturn), td(r.averageTasks.toFixed(1) + '건'),
+    td(won(r.averageWorkIncome)), td((r.wrongRate * 100).toFixed(1) + '%'))) : [el('tr', {}, el('td', { colspan: 8, class: 'empty' }, '아직 기록이 없어요'))]));
+  $('updated').textContent = new Date().toLocaleTimeString('ko-KR') + ' 갱신';
+}
+
+async function loadPlayers() {
+  const q = encodeURIComponent($('player-search').value.trim());
+  const rows = await (await api('/admin/api/players?limit=500&player=' + q)).json();
+  $('players-count').textContent = rows.length + '명';
+  $('players').replaceChildren(...(rows.length ? rows.map(p => {
+    const tries = p.tasks + p.wrongAnswers;
+    const row = el('tr', { class: 'clickable', title: p.player + '의 판만 보기' },
+      nameTag(p.player, p.tag), td(p.names && p.names !== p.player ? p.names : '', 'left muted'), td(p.games), td(p.soloGames), signed(p.averageReturn), signed(p.bestReturn), signed(p.worstReturn),
+      td(p.wins), td(p.tasks), td(tries ? (p.wrongAnswers * 100 / tries).toFixed(1) + '%' : '—'), td(won(p.workIncome)),
+      td(p.meetings), td(p.trades), td(p.bankruptcies), td(time(p.lastPlayed)));
+    row.onclick = () => {
+      if (p.device) { deviceFilter = { device: p.device, label: p.player + '#' + p.tag }; $('record-search').value = ''; }
+      else { deviceFilter = null; $('record-search').value = p.player; }
+      loadRecords(true);
+      $('record-search').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+    return row;
+  }) : [el('tr', {}, el('td', { colspan: 15, class: 'empty' }, '아직 기록이 없어요'))]));
+}
+
+async function loadRecords(reset) {
+  if (reset) recordOffset = 0;
+  const q = encodeURIComponent($('record-search').value.trim()), mode = $('record-mode').value;
+  const device = encodeURIComponent(deviceFilter?.device ?? '');
+  $('device-filter').hidden = !deviceFilter;
+  $('device-filter').textContent = deviceFilter ? deviceFilter.label + ' 기기만 · 검색하면 풀려요' : '';
+  const limit = 100;
+  const rows = await (await api(`/admin/api/records?limit=${limit}&offset=${recordOffset}&mode=${mode}&player=${q}&device=${device}`)).json();
+  const lines = rows.map(r => el('tr', {},
+    td(time(r.finishedAt)), td(r.room), el('td', { class: 'left' }, el('span', { class: 'tag ' + r.mode }, modeName[r.mode] || r.mode)),
+    td(minutes(r.sessionSeconds)), nameTag(r.player, r.tag), td(r.mode === 'multi' ? r.rank + '/' + r.playerCount : '—'),
+    td(won(r.netWorthWon)), signed(r.returnPercent), td(r.completedTasks), td(r.wrongAnswers), td(won(r.workIncomeWon)),
+    td(r.meetings), td(r.trades), td(r.loanWon ? won(r.loanWon) : '—')));
+  if (reset) $('records').replaceChildren(...(lines.length ? lines : [el('tr', {}, el('td', { colspan: 14, class: 'empty' }, '기록이 없어요'))]));
+  else $('records').append(...lines);
+  recordOffset += rows.length;
+  $('list-count').textContent = recordOffset + '줄 보는 중';
+  $('more').disabled = rows.length < limit;
+}
+
+async function downloadCsv() {
+  const q = encodeURIComponent($('record-search').value.trim()), mode = $('record-mode').value;
+  const device = encodeURIComponent(deviceFilter?.device ?? '');
+  const res = await api(`/admin/api/records.csv?mode=${mode}&player=${q}&device=${device}`);
+  const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'play-records.csv';
+  const url = URL.createObjectURL(await res.blob());
+  el('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function showLogin(message) {
+  clearInterval(statusTimer);
+  $('app').hidden = true; $('logout').hidden = true; $('login').hidden = false;
+  $('login-error').textContent = message || '';
+  $('token').focus();
+}
+
+async function start() {
+  try {
+    await loadStatus();
+  } catch (e) {
+    if (e.auth) { sessionStorage.removeItem(KEY); return showLogin(e.message); }
+    throw e;
+  }
+  sessionStorage.setItem(KEY, token);
+  $('login').hidden = true; $('app').hidden = false; $('logout').hidden = false;
+  await Promise.all([loadPlayers(), loadRecords(true)]);
+  clearInterval(statusTimer);
+  statusTimer = setInterval(() => loadStatus().catch(e => e.auth ? showLogin(e.message) : ($('updated').textContent = '갱신 실패: ' + e.message)), 10000);
+}
+
+let searchTimer;
+const debounce = fn => () => { clearTimeout(searchTimer); searchTimer = setTimeout(fn, 250); };
+$('login-form').onsubmit = e => { e.preventDefault(); token = $('token').value.trim(); if (token) start(); };
+$('logout').onclick = () => { token = ''; sessionStorage.removeItem(KEY); showLogin(); };
+$('player-search').oninput = debounce(loadPlayers);
+$('record-search').oninput = debounce(() => { deviceFilter = null; loadRecords(true); });
+$('maintenance-toggle').onclick = async () => {
+  const on = !$('maintenance-toggle').dataset.on;
+  if (on && !confirm('점검 대기를 켜면 새 방과 새 판이 막히고 접속한 모두에게 공지가 가요. 켤까요?')) return;
+  const res = await fetch('/admin/api/maintenance', { method: 'POST', cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ on, message: $('maintenance-message').value.trim() || null }) });
+  if (!res.ok) return alert('바꾸지 못했어요: ' + res.status);
+  loadStatus();
+};
+$('record-mode').onchange = () => loadRecords(true);
+$('more').onclick = () => loadRecords(false);
+$('csv').onclick = () => downloadCsv().catch(e => alert(e.message));
+token ? start() : showLogin();
+</script>
+</body>
+</html>

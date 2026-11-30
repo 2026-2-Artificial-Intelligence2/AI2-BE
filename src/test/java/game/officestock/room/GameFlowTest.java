@@ -38,6 +38,8 @@ class GameFlowTest {
     int port;
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired
+    LobbySocket lobbies;
 
     private final List<Client> clients = new ArrayList<>();
 
@@ -238,6 +240,8 @@ class GameFlowTest {
         var profile = member.request("SIGNUP 테스터" + tag + " secret1", "profile");
         var token = profile.path("token").asText();
         assertThat(token).isNotBlank();
+        member.send("DEVICE abcdefghijklmnop-member");
+        guest.send("DEVICE abcdefghijklmnop-guest1");
         var guestMessage = guest.request("GUEST 손님" + tag, "guest");
         assertThat(guestMessage.path("notice").asText()).contains("이 기기");
 
@@ -276,9 +280,41 @@ class GameFlowTest {
                 """, Integer.class, "테스터" + tag);
         assertThat(saved).isEqualTo(1);
 
+        // 관리자 페이지용 기록은 회원·비회원 모두 한 줄씩 남는다.
+        var played = jdbc.queryForList("""
+                SELECT player, mode, player_count, trades, tag, device_hash FROM play_record WHERE room = ? ORDER BY rank
+                """, code);
+        // 기기 열쇠를 보낸 화면은 꼬리표(이름#1234)가 붙고, 원문이 아니라 해시만 남는다.
+        assertThat(played).allMatch(r -> String.valueOf(r.get("tag")).matches("\\d{4}")
+                && String.valueOf(r.get("device_hash")).length() == 64);
+        assertThat(played).extracting(r -> r.get("device_hash")).doesNotHaveDuplicates();
+        assertThat(played).extracting(r -> r.get("player")).containsExactlyInAnyOrder("테스터" + tag, "손님" + tag);
+        assertThat(played).allMatch(r -> r.get("mode").equals("multi") && ((Number) r.get("player_count")).intValue() == 2);
+        assertThat(played).anyMatch(r -> ((Number) r.get("trades")).intValue() >= 1);
+
         // 다른 접속에서 열쇠로 자동 로그인
         var again = connect();
         assertThat(again.request("AUTOLOGIN " + token, "profile").path("name").asText()).isEqualTo("테스터" + tag);
+    }
+
+    @Test
+    void 점검_대기_중에는_새_방을_막고_공지하며_풀면_다시_된다() throws Exception {
+        var waiting = connect();
+        waiting.await("hello", m -> m.path("device").asBoolean(), 0);
+        lobbies.startMaintenance(null);
+        try {
+            waiting.await("maintenance", m -> m.path("message").asText().contains("점검"), 0);
+            assertThat(waiting.request("CREATE", "error").path("message").asText()).contains("점검");
+            assertThat(waiting.request("SOLO 5", "error").path("message").asText()).contains("점검");
+            var late = connect();
+            assertThat(late.await("hello", m -> true, 0).path("maintenance").asText()).contains("점검");
+        } finally {
+            int from = waiting.received.size();
+            lobbies.stopMaintenance();
+            waiting.await("maintenance", m -> m.path("message").isNull(), from);
+        }
+        assertThat(waiting.request("CREATE", "state").path("code").asText()).isNotBlank();
+        assertThat(waiting.request("DEVICE 짧음", "error").path("message").asText()).contains("기기");
     }
 
     @Test

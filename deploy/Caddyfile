@@ -11,6 +11,14 @@
 		reverse_proxy server:8080
 	}
 
+	# 관리자 페이지와 데이터(토큰 필요), 가동 감시용 /health는 게임 서버가 답한다.
+	handle /admin* {
+		reverse_proxy server:8080
+	}
+	handle /health {
+		reverse_proxy server:8080
+	}
+
 	handle {
 		root * /srv
 		# 빌드 때 이름에 해시가 붙는 파일(assets/)은 오래 보관해도 된다. index.html은 늘 새로 받게 한다.
