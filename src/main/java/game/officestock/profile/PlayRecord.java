@@ -43,6 +43,7 @@ public class PlayRecord {
     @Column(name = "trade_details", columnDefinition = "jsonb")
     private List<TradeDetail> tradeDetails;
     private long loanWon;
+    private long cashLoanPrincipalWon;
     private String deviceHash;
     private String tag;
 
@@ -90,6 +91,11 @@ public class PlayRecord {
         return this;
     }
 
+    public PlayRecord withCashLoanPrincipal(long principalWon) {
+        this.cashLoanPrincipalWon = principalWon;
+        return this;
+    }
+
     public Long getId() { return id; }
     public Instant getFinishedAt() { return finishedAt; }
     public String getRoom() { return room; }
@@ -108,6 +114,7 @@ public class PlayRecord {
     public int getMeetings() { return meetings; }
     public int getTrades() { return trades; }
     public long getLoanWon() { return loanWon; }
+    public long getCashLoanPrincipalWon() { return cashLoanPrincipalWon; }
     public String getDeviceHash() { return deviceHash; }
     public String getTag() { return tag; }
 }

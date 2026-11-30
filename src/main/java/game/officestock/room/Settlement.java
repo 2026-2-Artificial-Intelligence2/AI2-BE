@@ -76,7 +76,7 @@ final class Settlement {
     /** @param marginDebtWon 신용 매수 빚 @param bankrupt 순자산이 0 미만(파산) */
     record Standing(int rank, String player, long netWorthWon, long cashWon, long stockValueWon,
                     long loanRepayWon, long marginDebtWon, long workIncomeWon, long completedTasks,
-                    Map<String, Long> holdings, boolean bankrupt) {}
+                    Map<String, Long> holdings, boolean bankrupt, long cashLoanRepayWon) {}
 
     /**
      * 주식은 기준가가 아니라 "지금 혼자 전부 팔면 받을 금액"으로 평가한다.
@@ -132,7 +132,7 @@ final class Settlement {
 
     static long netWorthWon(PlayerWallet.Balance balance, long stockValueWon) {
         return balance.cashWon() + balance.reservedWon() + stockValueWon
-                - balance.loanRepayWon() - balance.marginDebtWon();
+                - balance.loanRepayWon() - balance.marginDebtWon() - balance.cashLoanRepayWon();
     }
 
     static List<Standing> standings(Map<String, WorkDesk> desksByPlayer, Market market) {
@@ -147,7 +147,8 @@ final class Settlement {
             long stockValue = stockValueWon(desk.wallet(), market);
             long net = netWorthWon(balance, stockValue);
             rows.add(new Standing(0, player, net, balance.cashWon(), stockValue, balance.loanRepayWon(),
-                    balance.marginDebtWon(), balance.workIncomeWon(), balance.completedTasks(), holdings, net < 0));
+                    balance.marginDebtWon(), balance.workIncomeWon(), balance.completedTasks(), holdings, net < 0,
+                    balance.cashLoanRepayWon()));
         });
         rows.sort(Comparator.comparingLong(Standing::netWorthWon).reversed()
                 .thenComparing(Standing::player));
@@ -159,7 +160,7 @@ final class Settlement {
                     ? ranked.get(i - 1).rank() : i + 1;
             ranked.add(new Standing(rank, row.player(), row.netWorthWon(), row.cashWon(), row.stockValueWon(),
                     row.loanRepayWon(), row.marginDebtWon(), row.workIncomeWon(), row.completedTasks(),
-                    row.holdings(), row.bankrupt()));
+                    row.holdings(), row.bankrupt(), row.cashLoanRepayWon()));
         }
         return ranked;
     }

@@ -263,6 +263,18 @@ class GameFlowTest {
         assertThat(market.path("recoveryLoanAvailableWon").asLong(-1)).isZero();
         assertThat(catalog.path("margin").path("leverages")).extracting(JsonNode::asInt).containsExactly(2, 3);
 
+        assertThat(market.path("cashLoan").path("limitWon").asLong()).isEqualTo(2_000_000);
+        assertThat(market.path("cashLoan").path("feePercent").asInt()).isEqualTo(5);
+        assertThat(guest.request("CASH_LOAN 2000001", "error").path("message").asText()).contains("가능액");
+        var borrowed = guest.request("CASH_LOAN 2000000", "work").path("desk").path("balance");
+        assertThat(borrowed.path("cashWon").asLong()).isEqualTo(12_000_000);
+        assertThat(borrowed.path("cashLoanRepayWon").asLong()).isEqualTo(2_100_000);
+        var repaid = guest.request("REPAY_CASH_LOAN", "work").path("desk").path("balance");
+        assertThat(repaid.path("cashWon").asLong()).isEqualTo(9_900_000);
+        assertThat(repaid.path("cashLoanRepayWon").asLong(-1)).isZero();
+        assertThat(guest.request("CASH_LOAN 1", "error").path("message").asText()).contains("한 번");
+        int guestAfterLoan = guest.received.size();
+
         member.request("SWITCH", "view");
         long cashBefore = member.await("work", m -> true, before).path("desk").path("balance").path("cashWon").asLong();
         assertThat(member.request("LOAN 5000000", "error").path("message").asText()).contains("조건을 충족");
@@ -274,10 +286,11 @@ class GameFlowTest {
         assertThat(balance.path("cashWon").asLong()).isEqualTo(
                 cashBefore - fill.path("amount").asLong() + fill.path("borrowedWon").asLong());
         assertThat(balance.path("loanRepayWon").asLong()).isZero();
+        assertThat(member.request("CASH_LOAN 100000", "error").path("message").asText()).contains("신용 빚");
+        int afterRejectedLoan = member.received.size();
         assertThat(member.request("BUY " + symbol + " 1 x3", "fill").path("side").asText()).isEqualTo("신용 3배 매수");
-
-        var result = member.await("result", m -> true, from);
-        var guestResult = guest.await("result", m -> true, 0);
+        var result = member.await("result", m -> true, afterRejectedLoan);
+        var guestResult = guest.await("result", m -> true, guestAfterLoan);
         // 함께 하기 결과에는 명예의 전당 올리기가 없다(혼자 하기만).
         assertThat(result.has("share")).isFalse();
         assertThat(guestResult.has("share")).isFalse();
@@ -293,7 +306,8 @@ class GameFlowTest {
 
         // 관리자 페이지용 기록은 회원·비회원 모두 한 줄씩 남는다.
         var played = jdbc.queryForList("""
-                SELECT player, mode, player_count, trades, tag, device_hash FROM play_record WHERE room = ? ORDER BY rank
+                SELECT player, mode, player_count, trades, tag, device_hash, cash_loan_principal_won
+                FROM play_record WHERE room = ? ORDER BY rank
                 """, code);
         // 기기 열쇠를 보낸 화면은 꼬리표(이름#1234)가 붙고, 원문이 아니라 해시만 남는다.
         assertThat(played).allMatch(r -> String.valueOf(r.get("tag")).matches("\\d{4}")
@@ -302,6 +316,8 @@ class GameFlowTest {
         assertThat(played).extracting(r -> r.get("player")).containsExactlyInAnyOrder("테스터" + tag, "손님" + tag);
         assertThat(played).allMatch(r -> r.get("mode").equals("multi") && ((Number) r.get("player_count")).intValue() == 2);
         assertThat(played).anyMatch(r -> ((Number) r.get("trades")).intValue() >= 1);
+        assertThat(played).anyMatch(r -> r.get("player").equals("손님" + tag)
+                && ((Number) r.get("cash_loan_principal_won")).longValue() == 2_000_000);
 
         // 다른 접속에서 열쇠로 자동 로그인
         var again = connect();
