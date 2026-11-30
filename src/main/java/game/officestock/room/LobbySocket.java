@@ -976,7 +976,7 @@ public class LobbySocket extends TextWebSocketHandler {
     }
 
     /** 틀린 업무 한 번에 오르는 업무 게이지. */
-    static final double WRONG_ANSWER_SUSPICION = 10;
+    static final double WRONG_ANSWER_SUSPICION = 5;
     /** 긴급 업무: 제한 시간(초), 놓치면 오르는 업무 게이지, 다음 긴급 업무까지 간격(초). */
     static final int URGENT_SECONDS = 30;
     static final double URGENT_MISS_SUSPICION = 15;
@@ -1519,6 +1519,13 @@ public class LobbySocket extends TextWebSocketHandler {
         if (lobby.tick % TICKS_PER_PATROL_BEAT == 0) {
             lobby.patrol.mood = lobby.boss.mood(lobby.market);
             lobby.patrol.setAway(lobby.bossAway(), lobby.tick / TICKS_PER_PATROL_BEAT);
+            // 업무 게이지 완화: 어려운 업무는 유예를 늘리고, 특명 업무(부장님이 시킨 일) 중에는 게이지가 오르지 않는다.
+            lobby.desks.forEach((id, desk) -> {
+                var seat = lobby.patrol.seats.get(id);
+                if (seat == null) return;
+                seat.graceBonusSeconds = desk.hardTask() ? Patrol.HARD_TASK_GRACE_BONUS_SECONDS : 0;
+                seat.onAssignment = desk.missionActive();
+            });
             lobby.patrol.advance(lobby.tick / TICKS_PER_PATROL_BEAT);
             // 훈계 시작·종료는 순찰 박자에 일어나므로 이때 업무 시간 기록에 화면 상태를 알린다.
             // 연결이 끊긴 사람은 업무 시간에 넣지 않는다.

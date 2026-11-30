@@ -40,6 +40,8 @@ final class Patrol {
     static final int SUSPICION_GRACE_SECONDS = 20;
     /** 이 시간까지는 초당 +1, 넘으면 초당 +2. */
     static final int SUSPICION_FAST_SECONDS = 40;
+    /** 어려운 업무를 받은 사람은 유예가 이만큼 길다(20초 → 35초). 오래 걸리는 문제를 푸는 동안 게이지가 쌓이지 않게. */
+    static final int HARD_TASK_GRACE_BONUS_SECONDS = 15;
     static final double SUSPICION_PER_TASK = 20;
     static final double SUSPICION_MAX = 100;
     /** 게이지가 한도의 이 비율을 넘는 순간 부장님 헛기침이 그 사람에게만 들린다(한도 100이면 70). */
@@ -91,6 +93,10 @@ final class Patrol {
         long loudSinceMillis = -1;
         /** 크게 떠들다가 조용해진 시각(ms). -1이면 아직 떠드는 중이거나 조용하다. */
         long quietSinceMillis = -1;
+        /** 유예에 더할 초(어려운 업무). 방이 매 박자 정한다. */
+        int graceBonusSeconds;
+        /** 부장님이 시킨 특명 업무 중인가. 이 동안은 업무 게이지가 오르지 않는다. 방이 매 박자 정한다. */
+        boolean onAssignment;
         /** 춤을 추는 중인가(3D에서 스페이스바를 누르고 있다). */
         boolean dancing;
         /** 들키지 않고 이어서 춘 초. DANCE_SECONDS_PER_WAIVER가 되면 수수료 면제권 한 장. */
@@ -405,11 +411,14 @@ final class Patrol {
     }
 
     private void raiseSuspicion(Seat s, long tick) {
+        if (s.onAssignment) return;   // 특명 업무 중: 부장님이 시킨 일을 하고 있다
         double before = s.suspicion;
+        int grace = SUSPICION_GRACE_SECONDS + s.graceBonusSeconds;
+        int fast = SUSPICION_FAST_SECONDS + s.graceBonusSeconds;
         for (int i = 0; i < BEAT_SECONDS; i++) {
             s.idleSeconds++;
-            if (s.idleSeconds > SUSPICION_FAST_SECONDS) s.suspicion += 2;
-            else if (s.idleSeconds > SUSPICION_GRACE_SECONDS) s.suspicion += 1;
+            if (s.idleSeconds > fast) s.suspicion += 2;
+            else if (s.idleSeconds > grace) s.suspicion += 1;
         }
         s.suspicion = Math.min(limit, s.suspicion);
         if (before < cough() && s.suspicion >= cough()) s.coughBeat = tick;

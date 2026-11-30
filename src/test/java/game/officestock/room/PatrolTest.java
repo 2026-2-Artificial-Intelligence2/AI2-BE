@@ -10,6 +10,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** 의심 게이지: 마지막 업무 뒤 20초 유예, 40초까지 초당 +1, 그 뒤 +2, 업무 한 건에 −20. */
 class PatrolTest {
     @Test
+    void 어려운_업무는_유예가_35초이고_특명_업무_중에는_오르지_않는다() {
+        var hard = UUID.randomUUID();
+        var assigned = UUID.randomUUID();
+        var patrol = new Patrol();
+        patrol.start(List.of(hard, assigned));
+        patrol.seats.get(hard).graceBonusSeconds = Patrol.HARD_TASK_GRACE_BONUS_SECONDS;
+        patrol.seats.get(assigned).onAssignment = true;
+        for (int i = 1; i <= 17; i++) patrol.advance(i);   // 34초
+        assertThat(patrol.seats.get(hard).suspicion).isZero();
+        for (int i = 18; i <= 30; i++) patrol.advance(i);  // 60초: 35~55초 +1, 55~60초 +2
+        assertThat(patrol.seats.get(hard).suspicion).isEqualTo(20 + 10);
+        assertThat(patrol.seats.get(assigned).suspicion).isZero();
+        assertThat(patrol.seats.get(assigned).idleSeconds).isZero();
+    }
+
+    @Test
     void 이십초까지는_오르지_않고_사십초에_20이_된다() {
         var player = UUID.randomUUID();
         var patrol = new Patrol();
