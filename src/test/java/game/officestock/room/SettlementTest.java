@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.SplittableRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** 퇴근 정산: 순자산 = 현금 + 청산가 − 대출 원리금 − 신용 빚. */
 class SettlementTest {
@@ -60,9 +61,14 @@ class SettlementTest {
         wallet.takeLoan(principal, principal);
         assertThat(Settlement.standings(Map.of("직원", desk), market).getFirst().netWorthWon()).isEqualTo(netWorth);
         assertThat(loan.availableWon(wallet, market, 51, 100)).isZero();
-        assertThat(RecoveryLoan.allowsBuy(market, "MINT", 1)).isTrue();
-        assertThat(RecoveryLoan.allowsBuy(market, "MINT", 2)).isFalse();
-        assertThat(RecoveryLoan.allowsBuy(market, "MINT2", 1)).isFalse();
+        var balance = wallet.balance();
+        assertThatThrownBy(() -> wallet.buy("MINT", market.pool("MINT"), 1, 2))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("신용 매수");
+        assertThatThrownBy(() -> wallet.buy("MINT2", market.pool("MINT2"), 1, 3))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("신용 매수");
+        assertThat(wallet.balance()).isEqualTo(balance);
+        assertThat(wallet.buy("MINT2", market.pool("MINT2"), 1).borrowedWon()).isZero();
+        assertThat(wallet.buy("MINT", market.pool("MINT"), 1).borrowedWon()).isZero();
     }
 
     @Test

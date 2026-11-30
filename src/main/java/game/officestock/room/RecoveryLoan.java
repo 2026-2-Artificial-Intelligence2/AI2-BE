@@ -23,8 +23,4 @@ final class RecoveryLoan {
         if (second * 2 < roundSeconds || second >= roundSeconds || second - lowEquitySince < REQUIRED_SECONDS) return 0;
         return RECOVERY_TARGET_WON - Math.max(netWorth, 0);
     }
-
-    static boolean allowsBuy(Market market, String symbol, int leverage) {
-        return leverage == 1 && !market.catalog().stock(symbol).derived();
-    }
 }
