@@ -31,13 +31,14 @@ final class Tutorial {
     }
 
     boolean allows(String command) {
-        if (command.equals("NEWS HISTORY")) return true;
+        if (command.equals("NEWS HISTORY") || command.equals("DANCE OFF")) return true;
         if (paused) return false;
         return switch (step) {
             case WORK, WORK_AGAIN -> command.startsWith("WORK ");
             case OPEN_MARKET, BOSS, REOPEN_MARKET -> command.equals("SWITCH");
             case BUY -> command.equals("BUY " + symbol + " 1");
             case SELL -> command.equals("SELL " + symbol + " 1");
+            case LOOK -> command.equals("DANCE ON");
             default -> false;
         };
     }

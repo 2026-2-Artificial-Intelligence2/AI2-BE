@@ -152,10 +152,21 @@ class GameFlowTest {
         submitSheet(player, currentWork);
         var look = tutorialMarket(player, from, "LOOK", true);
         assertThat(look.path("suspicion").asInt()).isLessThan(45);
-        playTutorialStep(player, "LOOK", "TUTORIAL ACTION LOOK", "REOPEN_MARKET");
+        from = player.received.size();
+        player.send("TUTORIAL CONTINUE LOOK");
+        tutorialMarket(player, from, "LOOK", false);
+        player.send("DANCE ON");
+        player.await("market", m -> m.path("dance").path("waivers").asInt() == 1, from);
+        player.send("DANCE OFF");
+        player.send("TUTORIAL ACTION LOOK");
+        tutorialMarket(player, from, "REOPEN_MARKET", true);
         playTutorialStep(player, "REOPEN_MARKET", "SWITCH", "SELL");
+        from = player.received.size();
         var sold = playTutorialStep(player, "SELL", "SELL " + symbol + " 1", "TRADES");
         assertThat(sold.path("holdings").path(symbol).asInt()).isZero();
+        assertThat(sold.path("dance").path("waivers").asInt()).isZero();
+        assertThat(player.await("fill", m -> m.path("side").asText().equals("매도"), from)
+                .path("feeWon").asLong()).isZero();
         long paid = bought.path("portfolio").path("positions").path(symbol).path("costWon").asLong();
         assertThat(paid).isPositive();
         assertThat(sold.path("portfolio").path("realizedWon").asLong()).isGreaterThanOrEqualTo(Math.max(1, paid / 20));
