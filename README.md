@@ -177,8 +177,6 @@ java -jar build/libs/office-stock.jar --game.allowed-origins='http://localhost:*
 | `game.work-reward-won` | 5000 | 업무 1건 기본 수당. 연속 정답·어려운 업무·긴급 업무·실적 목표는 GAME_DESIGN.md "수당과 업무의 재미" |
 | `game.session-seconds` | 900 | 근무 시간 기본값(방장이 대기실에서 5~20분 중에 바꿀 수 있다) |
 | `game.lunch-early-return-chance` | 0.2 | 점심 때 부장님이 일찍 돌아올 확률 |
-| `game.loan-interest-percent` | 20 | 비상 대출 이자(%) |
-| `game.loan-max-won` | 10000000 | 비상 대출 상한 |
 | `game.allowed-origins` | `http://localhost:*,http://127.0.0.1:*` | WebSocket을 허용할 화면 주소 |
 | `game.playtest-log` | `playtest/work-times.csv` | 업무 시간 기록 파일 |
 | `game.boss-llm-provider` | `auto` | 부장님 매매 판단·혼잣말. `auto`면 `OPENAI_API_KEY`가 있으면 OpenAI, 없고 `ANTHROPIC_API_KEY`가 있으면 Claude, 둘 다 없으면 규칙. `openai`·`anthropic`·`off`로 고를 수 있다. 키는 백엔드 폴더의 `.env`(커밋 금지, `.env.example` 참고)나 환경 변수에서 읽는다. |

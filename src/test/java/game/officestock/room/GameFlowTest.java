@@ -260,12 +260,23 @@ class GameFlowTest {
         member.await("market", m -> true, before);
         var symbol = catalog.path("stocks").get(0).path("id").asText();
         assertThat(catalog.path("stocks").get(0).path("sector").asText()).isNotBlank();
+        assertThat(catalog.has("loan")).isFalse();
+        assertThat(catalog.path("margin").path("leverages")).extracting(JsonNode::asInt).containsExactly(2, 3);
 
         member.request("SWITCH", "view");
-        var fill = member.request("BUY " + symbol + " 3", "fill");
-        assertThat(fill.toString()).contains(symbol);
+        long cashBefore = member.await("work", m -> true, before).path("desk").path("balance").path("cashWon").asLong();
+        assertThat(member.request("LOAN 10000000", "error").path("message").asText()).contains("종료");
+        assertThat(member.request("BUY " + symbol + " 3 x5", "error").path("message").asText()).contains("[2, 3]");
+        int from = member.received.size();
+        var fill = member.request("BUY " + symbol + " 3 x2", "fill");
+        assertThat(fill.path("side").asText()).isEqualTo("신용 2배 매수");
+        var balance = member.await("work", m -> true, from).path("desk").path("balance");
+        assertThat(balance.path("cashWon").asLong()).isEqualTo(
+                cashBefore - fill.path("amount").asLong() + fill.path("borrowedWon").asLong());
+        assertThat(balance.path("loanRepayWon").asLong()).isZero();
+        assertThat(member.request("BUY " + symbol + " 1 x3", "fill").path("side").asText()).isEqualTo("신용 3배 매수");
 
-        var result = member.await("result", m -> true, 0);
+        var result = member.await("result", m -> true, from);
         var guestResult = guest.await("result", m -> true, 0);
         // 함께 하기 결과에는 명예의 전당 올리기가 없다(혼자 하기만).
         assertThat(result.has("share")).isFalse();

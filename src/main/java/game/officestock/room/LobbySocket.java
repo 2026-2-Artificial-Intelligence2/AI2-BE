@@ -88,12 +88,10 @@ public class LobbySocket extends TextWebSocketHandler {
     private final long sessionSeconds;
     private final double lunchEarlyReturnChance;
     /** 비상 대출: 누구나 한 판에 한 번, 상한 안에서 원하는 금액을 빌리고 퇴근 때 원금에 이자를 더해 뺀다. */
-    private final int loanInterestPercent;
-    private final long loanMaxWon;
     /** 거래 비용(bp). 사고팔 때 각각 붙는다. */
     private final int tradeFeeBps;
     /** 신용 매수: 고를 수 있는 배수, 1분 이자(bp), 유지 비율(%). 담보 비율이 유지 비율 아래면 반대매매. */
-    private static final List<Integer> MARGIN_LEVERAGES = List.of(2, 3, 5);
+    private static final List<Integer> MARGIN_LEVERAGES = List.of(2, 3);
     private final int marginInterestBpsPerMinute;
     private final int marginMaintenancePercent;
     private final PlaytestLog playtest;
@@ -122,8 +120,6 @@ public class LobbySocket extends TextWebSocketHandler {
             @Value("${game.work-reward-won}") long workRewardWon,
             @Value("${game.session-seconds}") long sessionSeconds,
             @Value("${game.lunch-early-return-chance}") double lunchEarlyReturnChance,
-            @Value("${game.loan-interest-percent}") int loanInterestPercent,
-            @Value("${game.loan-max-won}") long loanMaxWon,
             @Value("${game.trade-fee-bps}") int tradeFeeBps,
             @Value("${game.margin-interest-bps-per-minute}") int marginInterestBpsPerMinute,
             @Value("${game.margin-maintenance-percent}") int marginMaintenancePercent,
@@ -135,10 +131,6 @@ public class LobbySocket extends TextWebSocketHandler {
         }
         this.sessionSeconds = sessionSeconds;
         this.lunchEarlyReturnChance = lunchEarlyReturnChance;
-        if (loanInterestPercent < 0) throw new IllegalArgumentException("비상 대출 이자를 확인하세요.");
-        this.loanInterestPercent = loanInterestPercent;
-        if (loanMaxWon <= 0) throw new IllegalArgumentException("비상 대출 상한을 확인하세요.");
-        this.loanMaxWon = loanMaxWon;
         if (tradeFeeBps < 0 || tradeFeeBps > 1_000) throw new IllegalArgumentException("거래 비용 설정을 확인하세요.");
         this.tradeFeeBps = tradeFeeBps;
         if (marginInterestBpsPerMinute < 0 || marginMaintenancePercent < 1 || marginMaintenancePercent >= 50)
@@ -582,10 +574,8 @@ public class LobbySocket extends TextWebSocketHandler {
                     send(session, Map.of("type", "newsHistory", "items", lobby.market.history()));
                     return;
                 }
-                if (command.startsWith("LOAN ")) {
-                    takeLoan(lobby, member.player(), session, command.substring(5).strip());
-                    return;
-                }
+                if (command.equals("LOAN") || command.startsWith("LOAN "))
+                    throw new IllegalStateException("비상 대출 기능이 종료되었습니다.");
                 if (command.startsWith("WORK ")) {
                     submitWork(session, member, command);
                     return;
@@ -711,7 +701,7 @@ public class LobbySocket extends TextWebSocketHandler {
         broadcast(lobby);
         for (var entry : lobby.clients.entrySet()) {
             sendChart(entry.getValue(), lobby);
-            send(entry.getValue(), Map.of("type", "catalog", "stocks", catalogMessage(lobby), "loan", Map.of("interestPercent", loanInterestPercent, "maxWon", loanMaxWon),
+            send(entry.getValue(), Map.of("type", "catalog", "stocks", catalogMessage(lobby),
                     "leak", Map.of("perRound", LEAKS_PER_ROUND, "gapSeconds", LEAK_GAP_SECONDS),
                     "feeBps", tradeFeeBps, "margin", Map.of("leverages", MARGIN_LEVERAGES,
                             "interestBpsPerMinute", marginInterestBpsPerMinute,
@@ -916,40 +906,6 @@ public class LobbySocket extends TextWebSocketHandler {
         if (text.codePointCount(0, text.length()) > maxLength)
             throw new IllegalArgumentException(maxLength + "자 이내로 입력하세요.");
         return text;
-    }
-
-    private void takeLoan(Lobby lobby, UUID player, WebSocketSession session, String amountText)
-            throws IOException {
-        var desk = lobby.desks.get(player);
-        if (desk == null) throw new IllegalStateException("게임 시작 후 신청하세요.");
-        if (lobby.patrol.seats.get(player).view == Patrol.View.MEETING)
-            throw new IllegalStateException("훈계가 끝나면 신청하세요.");
-        long amount;
-        try {
-            amount = Long.parseLong(amountText);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("대출 금액은 원 단위 정수로 입력하세요.");
-        }
-        if (amount <= 0) throw new IllegalArgumentException("대출 금액은 1원 이상이어야 합니다.");
-        if (amount > loanMaxWon)
-            throw new IllegalArgumentException("비상 대출은 최대 " + String.format("%,d", loanMaxWon) + "원까지 받을 수 있습니다.");
-        // 원리금 = 원금 + 이자(올림).
-        long repay = amount + (amount / 100 * loanInterestPercent
-                + (amount % 100 * loanInterestPercent + 99) / 100);
-        var wallet = desk.wallet();
-        try {
-            wallet.takeLoan(amount, repay);
-        } catch (ArithmeticException e) {
-            throw new IllegalArgumentException("처리할 수 있는 금액 범위를 넘었습니다.");
-        }
-        var label = lobby.labels.get(player);
-        log.info("방 {} {} 비상 대출 {}원 (상환 {}원)", lobby.logName(), label, amount, repay);
-        sendDesk(session, desk);
-        for (var client : lobby.clients.values()) {
-            send(client, Map.of("type", "notice",
-                    "message", label + "이(가) 비상 대출 " + String.format("%,d", amount) + "원을 받았습니다."));
-        }
-        broadcastMarket(lobby);
     }
 
     /** 업무를 건너뛰면 오르는 업무 게이지(틀린 것보다 크다: 수당도 연속도 잃는다). */
@@ -1964,7 +1920,7 @@ public class LobbySocket extends TextWebSocketHandler {
             sendChatHistory(session, lobby, player);
             if (!lobby.started()) return;
             sendChart(session, lobby);
-            send(session, Map.of("type", "catalog", "stocks", catalogMessage(lobby), "loan", Map.of("interestPercent", loanInterestPercent, "maxWon", loanMaxWon),
+            send(session, Map.of("type", "catalog", "stocks", catalogMessage(lobby),
                     "leak", Map.of("perRound", LEAKS_PER_ROUND, "gapSeconds", LEAK_GAP_SECONDS),
                     "feeBps", tradeFeeBps, "margin", Map.of("leverages", MARGIN_LEVERAGES,
                             "interestBpsPerMinute", marginInterestBpsPerMinute,

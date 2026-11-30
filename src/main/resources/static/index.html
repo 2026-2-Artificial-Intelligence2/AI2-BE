@@ -118,7 +118,6 @@
   <p id="meeting" role="status" hidden>부장님과 면담 중입니다.</p>
   <p id="balance" hidden></p>
   <div id="myGauge" hidden></div>
-  <p><button id="loan" hidden></button></p>
   <p id="news" role="status" hidden></p>
   <details id="inbox" hidden>
     <summary>뉴스 알림창</summary>
@@ -391,7 +390,6 @@
     el('switchView').hidden = el('balance').hidden = el('inbox').hidden = !seated;
     if (!seated) el('myGauge').hidden = true;
     seatedNow = seated;
-    renderLoan();
     el('switchView').textContent = view === 'WORK' ? '주식 창 열기 (Tab)' : '업무 창 열기 (Tab)';
     if (!seated) {
       el('inbox').open = false;
@@ -1098,7 +1096,6 @@
       }
     }
     stockValueNow = Object.values(portfolio.positions).reduce((sum, p) => sum + p.valueWon, 0);
-    renderLoan();
     const open = Object.values(portfolio.positions).reduce((sum, p) => sum + p.profitWon, 0);
     el('profitSummary').textContent = '보유 주식 손익 ' + signedWon(open) + ' · 판 주식에서 확정된 손익 ' +
       signedWon(portfolio.realizedWon) + ' (청산가는 지금 혼자 전부 팔면 받을 금액이며, 퇴근 정산도 이 값으로 합니다)';
@@ -1370,29 +1367,8 @@
     }
   }
 
-  // 비상 대출: 누구나 한 판에 한 번, 금액은 직접 입력한다. 아직 안 받았을 때만 버튼을 보여준다.
-  let loanTerms = null;
   let stockValueNow = 0;
-  let loanRepayNow = 0;
   let seatedNow = false;
-  function renderLoan() {
-    const eligible = loanTerms && seatedNow && !loanRepayNow;
-    el('loan').hidden = !eligible;
-  }
-  el('loan').onclick = () => {
-    const input = prompt('얼마를 빌릴까요? (최대 ' + won(loanTerms.maxWon) + ', 한 판에 한 번)', String(loanTerms.maxWon));
-    if (input === null) return;
-    let amount;
-    try { amount = BigInt(input.replace(/[,\s원]/g, '')); } catch { alert('금액은 숫자로 입력하세요.'); return; }
-    if (amount <= 0n) { alert('1원 이상 입력하세요.'); return; }
-    if (amount > BigInt(loanTerms.maxWon)) { alert('최대 ' + won(loanTerms.maxWon) + '까지 빌릴 수 있습니다.'); return; }
-    const percent = BigInt(loanTerms.interestPercent);
-    const repay = amount + (amount * percent + 99n) / 100n;
-    if (confirm(amount.toLocaleString('ko-KR') + '원을 빌리고 퇴근 때 ' + repay.toLocaleString('ko-KR') +
-        '원을 갚습니다.\n받으면 금액이 모두에게 알려집니다.')) {
-      socket.send('LOAN ' + amount);
-    }
-  };
 
   function resetGameView() {
     renderOrders([]);
@@ -1406,7 +1382,6 @@
     el('detailTitle').textContent = '';
     leakUsed = false;
     el('chatStatus').textContent = '';
-    loanRepayNow = 0;
     stockValueNow = 0;
     renderMyTrades([]);
     el('profitSummary').textContent = '';
@@ -1505,7 +1480,6 @@
       renderMyTrades(message.trades);
     } else if (message.type === 'catalog') {
       stocks = message.stocks;
-      loanTerms = message.loan;
       feeBps = BigInt(message.feeBps ?? 0);
       marginTerms = message.margin;
       const levSel = el('leverageSel');
@@ -1513,8 +1487,6 @@
       levSel.replaceChildren(new Option('현금', '1'));
       for (const lev of marginTerms?.leverages ?? []) levSel.add(new Option('신용 ' + lev + '배', String(lev)));
       levSel.value = [...levSel.options].some(o => o.value === chosen) ? chosen : '1';
-      el('loan').textContent = '비상 대출 받기 (한 판에 한 번 · 최대 ' + won(loanTerms.maxWon) +
-        ' · 퇴근 때 원금의 ' + (100 + loanTerms.interestPercent) + '% 상환)';
     } else if (message.type === 'profile') {
       if (message.token) localStorage.setItem(PROFILE_KEY, message.token);
       renderProfile(message.name, 'member');
@@ -1568,13 +1540,11 @@
       taskNumber = task.number;
       cashNow = BigInt(balance.cashWon);
       renderEstimate();
-      loanRepayNow = balance.loanRepayWon;
       el('balance').textContent =
         '내 현금 ' + won(balance.cashWon) + ' · 누적 업무 수당 ' + won(balance.workIncomeWon) +
         (balance.reservedWon ? ' · 주문에 묶인 현금 ' + won(balance.reservedWon) : '') +
         (balance.marginDebtWon ? ' · 신용 빚 ' + won(balance.marginDebtWon) : '') +
         (balance.loanRepayWon ? ' · 퇴근 때 대출 상환 ' + won(balance.loanRepayWon) : '');
-      renderLoan();
       // 잔고만 바뀐 work 메시지(매매 등)로는 업무 창을 다시 그리지 않는다(입력 중인 값이 지워지지 않게).
       if (renderedTask !== task.number) renderTask(task, rewardWon);
       if (advanced) {
