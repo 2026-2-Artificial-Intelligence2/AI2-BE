@@ -19,11 +19,12 @@
   [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text);
          font: 14px/1.5 "Pretendard", system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
-  header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--line);
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--line);
            background: var(--panel); position: sticky; top: 0; z-index: 2; }
   header h1 { font-size: 16px; margin: 0; }
   header .spacer { flex: 1; }
   header small { color: var(--sub); }
+  header a { color: var(--text); font-weight: 600; white-space: nowrap; }
   main { max-width: 1200px; margin: 0 auto; padding: 20px 24px 60px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
   section { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
   h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
@@ -71,9 +72,15 @@
                  background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
   .maintenance.off { border-color: var(--line); background: var(--panel); }
   .maintenance p { margin: 0; flex: 1 1 240px; min-width: 0; }
-  .announcement-form { display: grid; gap: 10px; max-width: 640px; }
+  #announcement-app { max-width: 760px; }
+  .announcement-form { display: grid; gap: 10px; }
   .announcement-form label { display: grid; gap: 4px; }
   .announcement-form textarea { resize: vertical; }
+  .announcement-tools { margin-bottom: 0; }
+  .announcement-preview { border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
+  .announcement-preview h3, .announcement-preview p, .announcement-preview ul { margin: 8px 0 0; }
+  .announcement-preview h3 { font-size: 15px; }
+  .announcement-preview p { white-space: pre-wrap; }
   .announcement-row { display: flex; justify-content: space-between; align-items: center; gap: 12px;
                       padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
   .tagnum { color: var(--sub); font-weight: 500; }
@@ -86,6 +93,7 @@
   <h1>부장님 몰래 · 관리자</h1>
   <span class="spacer"></span>
   <small id="updated"></small>
+  <a id="admin-page-link" href="/admin/announcements" hidden>공지 관리</a>
   <button id="logout" hidden>나가기</button>
 </header>
 
@@ -101,13 +109,7 @@
   </section>
 </div>
 
-<main id="app" hidden>
-  <section class="maintenance off" id="maintenance-box">
-    <p id="maintenance-text"></p>
-    <input id="maintenance-message" type="text" maxlength="200" placeholder="공지 문구(비우면 기본 문구)" aria-label="점검 공지 문구" style="flex:1 1 220px;min-width:0">
-    <button id="maintenance-toggle"></button>
-  </section>
-
+<main id="announcement-app" hidden>
   <section aria-labelledby="announcements-title">
     <h2 id="announcements-title">공지 관리</h2>
     <form id="announcement-form" class="announcement-form">
@@ -115,7 +117,15 @@
         <select id="announcement-category"><option>업데이트</option><option>점검</option></select>
       </label>
       <label>제목 <input id="announcement-title" required maxlength="100"></label>
-      <label>본문 <textarea id="announcement-body" required maxlength="4000" rows="5"></textarea></label>
+      <label for="announcement-body">본문</label>
+      <div class="toolbar announcement-tools" role="group" aria-label="공지 본문 서식">
+        <button type="button" data-announcement-format="bold">굵게</button>
+        <button type="button" data-announcement-format="heading">소제목</button>
+        <button type="button" data-announcement-format="list">글머리표</button>
+        <button id="announcement-preview" type="button" aria-controls="announcement-preview-content">미리보기</button>
+      </div>
+      <textarea id="announcement-body" required maxlength="4000" rows="5"></textarea>
+      <div id="announcement-preview-content" class="announcement-preview" aria-live="polite" hidden></div>
       <div class="toolbar">
         <button id="announcement-save" class="primary" type="submit">게시</button>
         <button id="announcement-cancel" type="button" hidden>수정 취소</button>
@@ -123,6 +133,14 @@
       </div>
     </form>
     <div id="announcement-list"></div>
+  </section>
+</main>
+
+<main id="app" hidden>
+  <section class="maintenance off" id="maintenance-box">
+    <p id="maintenance-text"></p>
+    <input id="maintenance-message" type="text" maxlength="200" placeholder="공지 문구(비우면 기본 문구)" aria-label="점검 공지 문구" style="flex:1 1 220px;min-width:0">
+    <button id="maintenance-toggle"></button>
   </section>
 
   <section>
@@ -185,6 +203,14 @@
 <script>
 const KEY = 'office-stock-admin-token';
 const $ = id => document.getElementById(id);
+const announcementsPage = location.pathname === '/admin/announcements' || location.pathname === '/admin/announcements/';
+const activePage = $(announcementsPage ? 'announcement-app' : 'app');
+if (announcementsPage) {
+  document.title = '부장님 몰래 · 공지 관리';
+  $('updated').hidden = true;
+  $('admin-page-link').href = '/admin';
+  $('admin-page-link').textContent = '대시보드로';
+}
 const won = n => Math.round(n).toLocaleString('ko-KR') + '원';
 const bytes = n => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + 'GB' : Math.round(n / (1 << 20)) + 'MB';
 const pct = n => (n > 0 ? '+' : '') + n.toFixed(2) + '%';
@@ -236,8 +262,83 @@ function editAnnouncement(item) {
   $('announcement-save').textContent = item ? '수정 저장' : '게시';
   $('announcement-cancel').hidden = !item;
   $('announcement-status').textContent = '';
+  $('announcement-preview-content').hidden = true;
   $('announcement-title').focus();
 }
+
+function applyAnnouncementFormat(format) {
+  const body = $('announcement-body');
+  const {value, selectionStart: start, selectionEnd: end} = body;
+  if (format === 'bold') {
+    const selection = value.slice(start, end);
+    const formatted = selection ? selection.split('\n').map(line => {
+      if (!line.trim()) return line;
+      return line.startsWith('**') && line.endsWith('**') ? line.slice(2, -2) : '**' + line + '**';
+    }).join('\n') : '****';
+    if (value.length - selection.length + formatted.length > body.maxLength) return;
+    body.setRangeText(formatted, start, end, 'select');
+    if (!selection) body.setSelectionRange(start + 2, start + 2);
+  } else {
+    const prefix = format === 'heading' ? '## ' : '- ';
+    const first = start === 0 ? 0 : value.lastIndexOf('\n', start - 1) + 1;
+    const includedEnd = end > start && value[end - 1] === '\n' ? end - 1 : end;
+    const nextLine = value.indexOf('\n', includedEnd);
+    const last = nextLine === -1 ? value.length : nextLine;
+    const lines = value.slice(first, last).split('\n');
+    const formatted = lines.map(line => {
+      if (!line.trim() && lines.length > 1) return line;
+      return line.startsWith(prefix) ? line.slice(prefix.length) : prefix + line.replace(/^(## |- )/, '');
+    }).join('\n');
+    if (value.length - (last - first) + formatted.length > body.maxLength) return;
+    body.setRangeText(formatted, first, last, 'select');
+    if (start === end) {
+      const cursor = Math.max(first, Math.min(first + formatted.length, end + formatted.length - (last - first)));
+      body.setSelectionRange(cursor, cursor);
+    }
+  }
+  $('announcement-preview-content').hidden = true;
+  body.focus();
+}
+
+function previewSpans(spans) {
+  return spans.map(({text, bold}) => bold ? el('strong', {}, text) : document.createTextNode(text));
+}
+
+function previewBlock({kind, rows}) {
+  if (kind === 'heading') return el('h3', {}, ...previewSpans(rows[0]));
+  if (kind === 'list') return el('ul', {}, ...rows.map(row => el('li', {}, ...previewSpans(row))));
+  return el('p', {}, ...rows.flatMap((row, index) => [...(index ? ['\n'] : []), ...previewSpans(row)]));
+}
+
+for (const button of document.querySelectorAll('[data-announcement-format]')) {
+  button.onclick = () => applyAnnouncementFormat(button.dataset.announcementFormat);
+}
+for (const id of ['announcement-title', 'announcement-body']) {
+  $(id).addEventListener('input', () => { $('announcement-preview-content').hidden = true; });
+}
+$('announcement-preview').onclick = async () => {
+  const trigger = $('announcement-preview');
+  const panel = $('announcement-preview-content');
+  const title = $('announcement-title').value;
+  const body = $('announcement-body').value;
+  trigger.disabled = true;
+  panel.hidden = true;
+  try {
+    const response = await api(announcementsPath + '/preview', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({body})
+    });
+    const blocks = await response.json();
+    if (title !== $('announcement-title').value || body !== $('announcement-body').value) return;
+    panel.replaceChildren(el('strong', {}, title.trim() || '제목 없음'), ...blocks.map(previewBlock));
+    panel.hidden = false;
+    $('announcement-status').textContent = '';
+  } catch (error) {
+    if (error.auth) return showLogin(error.message);
+    $('announcement-status').textContent = error.message;
+  } finally {
+    trigger.disabled = false;
+  }
+};
 
 function renderAnnouncements() {
   $('announcement-list').replaceChildren(...announcements.map(item => el('div', {class: 'announcement-row'},
@@ -390,23 +491,28 @@ async function downloadCsv() {
 
 function showLogin(message) {
   clearInterval(statusTimer);
-  $('app').hidden = true; $('logout').hidden = true; $('login').hidden = false;
+  activePage.hidden = true;
+  $('admin-page-link').hidden = true;
+  $('logout').hidden = true;
+  $('login').hidden = false;
   $('login-error').textContent = message || '';
   $('token').focus();
 }
 
 async function start() {
   try {
-    await loadStatus();
+    await (announcementsPage ? loadAnnouncements() : loadStatus());
   } catch (e) {
     if (e.auth) { sessionStorage.removeItem(KEY); return showLogin(e.message); }
     throw e;
   }
   sessionStorage.setItem(KEY, token);
-  $('login').hidden = true; $('app').hidden = false; $('logout').hidden = false;
-  await Promise.all([loadPlayers(), loadRecords(true), loadAnnouncements().catch(error => {
-    $('announcement-status').textContent = error.message;
-  })]);
+  $('login').hidden = true;
+  activePage.hidden = false;
+  $('admin-page-link').hidden = false;
+  $('logout').hidden = false;
+  if (announcementsPage) return;
+  await Promise.all([loadPlayers(), loadRecords(true)]);
   clearInterval(statusTimer);
   statusTimer = setInterval(() => loadStatus().catch(e => e.auth ? showLogin(e.message) : ($('updated').textContent = '갱신 실패: ' + e.message)), 10000);
 }

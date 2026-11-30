@@ -62,7 +62,7 @@ class AdminController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_PLAIN).body("ok");
     }
 
-    @GetMapping({"/admin", "/admin/"})
+    @GetMapping({"/admin", "/admin/", "/admin/announcements", "/admin/announcements/"})
     ResponseEntity<byte[]> page() throws IOException {
         var html = new ClassPathResource("admin/index.html").getContentAsByteArray();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_HTML)
@@ -150,6 +150,21 @@ class AdminController {
         if (denied != null) return denied;
         try {
             return noStore(announcements.publish(draft));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    record AnnouncementPreview(String body) {}
+
+    @PostMapping("/admin/api/announcements/preview")
+    ResponseEntity<?> previewAnnouncement(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+                                          @RequestHeader(value = "X-Forwarded-For", required = false) String forwarded,
+                                          @RequestBody AnnouncementPreview draft) {
+        var denied = check(auth, forwarded);
+        if (denied != null) return denied;
+        try {
+            return noStore(announcements.preview(draft.body()));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }

@@ -13,10 +13,14 @@ import java.util.Set;
 @Service
 public class AnnouncementService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final int BODY_LIMIT = 4000;
     private static final Set<String> CATEGORIES = Set.of("업데이트", "점검");
-    private static final RowMapper<View> ROW = (row, index) -> new View(
-            row.getLong("id"), row.getString("category"), row.getString("title"), row.getString("body"),
-            row.getObject("published_at", OffsetDateTime.class).atZoneSameInstant(KST).toLocalDate().toString());
+    private static final RowMapper<View> ROW = (row, index) -> {
+        var body = row.getString("body");
+        var date = row.getObject("published_at", OffsetDateTime.class).atZoneSameInstant(KST).toLocalDate().toString();
+        return new View(row.getLong("id"), row.getString("category"), row.getString("title"), body, date,
+                AnnouncementFormat.blocks(body));
+    };
 
     private final JdbcClient jdbc;
 
@@ -24,7 +28,8 @@ public class AnnouncementService {
         this.jdbc = jdbc;
     }
 
-    public record View(long id, String category, String title, String body, String releasedOn) {}
+    public record View(long id, String category, String title, String body, String releasedOn,
+                       List<AnnouncementFormat.Block> blocks) {}
     public record Draft(String category, String title, String body) {}
 
     public List<View> list() {
@@ -33,6 +38,10 @@ public class AnnouncementService {
                 FROM announcement
                 ORDER BY published_at DESC, id DESC
                 """).query(ROW).list();
+    }
+
+    public List<AnnouncementFormat.Block> preview(String body) {
+        return AnnouncementFormat.blocks(required(body, "본문", BODY_LIMIT));
     }
 
     public View publish(Draft draft) {
@@ -57,7 +66,7 @@ public class AnnouncementService {
         return jdbc.sql(sql)
                 .param("category", draft.category())
                 .param("title", required(draft.title(), "제목", 100))
-                .param("body", required(draft.body(), "본문", 4000));
+                .param("body", required(draft.body(), "본문", BODY_LIMIT));
     }
 
     private static String required(String value, String label, int maxLength) {
