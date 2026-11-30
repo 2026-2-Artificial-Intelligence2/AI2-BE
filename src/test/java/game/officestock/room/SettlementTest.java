@@ -16,11 +16,53 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** 퇴근 정산: 순자산 = 현금 + 청산가 − 대출 원리금 − 신용 빚. */
 class SettlementTest {
     private static Market market() {
-        var stocks = new StockCatalog(List.of(new StockCatalog.Stock("MINT", "민트식품", 10_000, 1_000, 0.01,
-                List.of(), null, null, "식품")));
+        var stocks = new StockCatalog(List.of(
+                new StockCatalog.Stock("MINT", "민트식품", 10_000, 1_000, 0.01, List.of(), null, null, "식품"),
+                new StockCatalog.Stock("MINT2", "민트식품 2X", 10_000, 1_000, 0.01, List.of(), "MINT", 2.0, null)));
         var news = new NewsCatalog(List.of(new NewsCatalog.Card("MINT", 5, null, "호재", null)),
                 new NewsCatalog.Rumors(List.of("{name} 좋다"), List.of("{name} 나쁘다"))).checkAgainst(stocks);
         return new Market(stocks, news, new SplittableRandom(1), 600);
+    }
+
+    @Test
+    void 재기_대출은_판_절반과_저자산_유지_시간을_모두_충족해야_한다() {
+        var market = market();
+        var wallet = new WorkDesk(2_500_000, 35_000, 20, 0).wallet();
+        var loan = new RecoveryLoan();
+        assertThat(loan.availableWon(wallet, market, 10, 101)).isZero();
+        assertThat(loan.availableWon(wallet, market, 50, 101)).isZero();
+        assertThat(loan.availableWon(wallet, market, 51, 101)).isEqualTo(2_500_000);
+
+        wallet.rewardCompletedTask(1, 1);
+        assertThat(loan.availableWon(wallet, market, 52, 101)).isZero();
+        wallet.buy("MINT", market.pool("MINT"), 1);
+        assertThat(loan.availableWon(wallet, market, 53, 101)).isZero();
+        assertThat(loan.availableWon(wallet, market, 72, 101)).isZero();
+        assertThat(loan.availableWon(wallet, market, 73, 101)).isGreaterThan(2_500_000);
+        assertThat(loan.availableWon(wallet, market, 101, 101)).isZero();
+    }
+
+    @Test
+    void 청산가와_예약금을_포함하고_대출_원금은_순자산을_늘리지_않는다() {
+        var market = market();
+        var desk = new WorkDesk(1_000_000, 35_000, 20, 0);
+        var wallet = desk.wallet();
+        wallet.buy("MINT", market.pool("MINT"), 1, 2);
+        wallet.reserveCash(500_000);
+        long netWorth = Settlement.standings(Map.of("직원", desk), market).getFirst().netWorthWon();
+        assertThat(netWorth).isEqualTo(wallet.balance().cashWon() + 500_000
+                + wallet.liquidationValue(market.pool("MINT"), 1) - wallet.marginDebt("MINT"));
+
+        var loan = new RecoveryLoan();
+        assertThat(loan.availableWon(wallet, market, 30, 100)).isZero();
+        long principal = loan.availableWon(wallet, market, 50, 100);
+        assertThat(principal).isEqualTo(5_000_000 - netWorth);
+        wallet.takeLoan(principal, principal);
+        assertThat(Settlement.standings(Map.of("직원", desk), market).getFirst().netWorthWon()).isEqualTo(netWorth);
+        assertThat(loan.availableWon(wallet, market, 51, 100)).isZero();
+        assertThat(RecoveryLoan.allowsBuy(market, "MINT", 1)).isTrue();
+        assertThat(RecoveryLoan.allowsBuy(market, "MINT", 2)).isFalse();
+        assertThat(RecoveryLoan.allowsBuy(market, "MINT2", 1)).isFalse();
     }
 
     @Test

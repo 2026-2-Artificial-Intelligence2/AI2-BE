@@ -88,7 +88,6 @@ public class LobbySocket extends TextWebSocketHandler {
     private final long workRewardWon;
     private final long sessionSeconds;
     private final double lunchEarlyReturnChance;
-    /** 비상 대출: 누구나 한 판에 한 번, 상한 안에서 원하는 금액을 빌리고 퇴근 때 원금에 이자를 더해 뺀다. */
     /** 거래 비용(bp). 사고팔 때 각각 붙는다. */
     private final int tradeFeeBps;
     /** 신용 매수: 고를 수 있는 배수, 1분 이자(bp), 유지 비율(%). 담보 비율이 유지 비율 아래면 반대매매. */
@@ -203,6 +202,7 @@ public class LobbySocket extends TextWebSocketHandler {
 
         // 아래는 한 판의 상태. 같은 방에서 다시 하면 nextRound()로 새로 만든다.
         final Map<UUID, WorkDesk> desks = new HashMap<>();
+        final Map<UUID, RecoveryLoan> recoveryLoans = new HashMap<>();
         /** 사람별 다음 긴급 업무 시각(판 경과 초). */
         final Map<UUID, Long> nextUrgent = new HashMap<>();
         /** 사람별 다음 특명 업무 제안 시각(판 경과 초)과 지금까지 제안한 수. */
@@ -265,6 +265,7 @@ public class LobbySocket extends TextWebSocketHandler {
         void nextRound(Market freshMarket) {
             round++;
             desks.clear();
+            recoveryLoans.clear();
             nextUrgent.clear();
             nextMission.clear();
             missionOffers.clear();
@@ -581,8 +582,10 @@ public class LobbySocket extends TextWebSocketHandler {
                     send(session, Map.of("type", "newsHistory", "items", lobby.market.history()));
                     return;
                 }
-                if (command.equals("LOAN") || command.startsWith("LOAN "))
-                    throw new IllegalStateException("비상 대출 기능이 종료되었습니다.");
+                if (command.equals("LOAN") || command.startsWith("LOAN ")) {
+                    takeRecoveryLoan(session, member, command.substring("LOAN".length()).strip());
+                    return;
+                }
                 if (command.startsWith("WORK ")) {
                     submitWork(session, member, command);
                     return;
@@ -743,6 +746,7 @@ public class LobbySocket extends TextWebSocketHandler {
             }
             lobby.patrol.onWorkDone(member.player());
             rewardMission(session, lobby, desk);
+            recoveryLoanAvailable(lobby, member.player(), desk.wallet());
             sendDesk(session, desk);
             return;
         }
@@ -760,6 +764,7 @@ public class LobbySocket extends TextWebSocketHandler {
         }
         if (timing != null) {
             member.lobby().patrol.onWorkDone(member.player());
+            recoveryLoanAvailable(member.lobby(), member.player(), desk.wallet());
             if (member.lobby().tutorial == null) {
                 playtest.task(member.lobby().logName(), member.lobby().labels.get(member.player()), timing);
             }
@@ -1117,6 +1122,7 @@ public class LobbySocket extends TextWebSocketHandler {
             if (!MARGIN_LEVERAGES.contains(leverage))
                 throw new IllegalArgumentException("신용 배수는 " + MARGIN_LEVERAGES + " 중에서 고르세요.");
         }
+        if (buying) requireEligibleBuy(lobby, desk.wallet(), symbol, leverage);
         long quantity = number;
         if (fields[0].endsWith("WON")) {
             var wallet = desk.wallet();
@@ -1151,6 +1157,7 @@ public class LobbySocket extends TextWebSocketHandler {
                          int leverage, String label) throws IOException {
         var desk = lobby.desks.get(player);
         var pool = lobby.market.pool(symbol);
+        if (buying) requireEligibleBuy(lobby, desk.wallet(), symbol, leverage);
         PlayerWallet.Fill fill;
         long spotBefore = lobby.market.spotPrice(symbol);
         long soldCost = buying ? 0 : desk.wallet().costOf(symbol, quantity);
@@ -1211,6 +1218,7 @@ public class LobbySocket extends TextWebSocketHandler {
         var symbol = fields[2];
         var pool = lobby.market.pool(symbol);
         if (pool == null) throw new IllegalArgumentException("등록되지 않은 종목입니다.");
+        if (buying) requireEligibleBuy(lobby, desk.wallet(), symbol, 1);
         long price = parsePositive(fields[3], "가격은 1원 이상의 정수여야 합니다.");
         long quantity = parsePositive(fields[4], "수량은 1주 이상의 정수여야 합니다.");
         if (quantity >= pool.reserves().shares()) throw new IllegalArgumentException("주문할 수 없는 수량입니다.");
@@ -1237,6 +1245,43 @@ public class LobbySocket extends TextWebSocketHandler {
         sendOrders(lobby, player);
         processOrders(lobby);
         broadcastMarket(lobby);
+    }
+
+    private long recoveryLoanAvailable(Lobby lobby, UUID player, PlayerWallet wallet) {
+        if (lobby.tutorial != null || lobby.finished) return 0;
+        return lobby.recoveryLoans.computeIfAbsent(player, id -> new RecoveryLoan())
+                .availableWon(wallet, lobby.market, lobby.tick * Market.TICK_SECONDS, lobby.sessionSeconds);
+    }
+
+    private void takeRecoveryLoan(WebSocketSession session, Membership member, String amountText) throws IOException {
+        var lobby = member.lobby();
+        var player = member.player();
+        var desk = lobby.desks.get(player);
+        var seat = lobby.patrol.seats.get(player);
+        if (desk == null || seat == null || (seat.view != Patrol.View.WORK && seat.view != Patrol.View.MARKET))
+            throw new IllegalStateException("업무 창이나 주식 창에서 재기 대출을 신청하세요.");
+        var wallet = desk.wallet();
+        if (wallet.loanRepayWon() > 0) throw new IllegalStateException("재기 대출은 한 판에 한 번만 받을 수 있습니다.");
+        long available = recoveryLoanAvailable(lobby, player, wallet);
+        if (available == 0) throw new IllegalStateException("아직 재기 대출 조건을 충족하지 않았습니다.");
+        long amount = parsePositive(amountText, "대출 금액은 1원 이상의 정수여야 합니다.");
+        if (amount > available) throw new IllegalArgumentException("현재 대출 가능액을 초과했습니다.");
+
+        wallet.takeLoan(amount, amount);
+        boolean cancelled = lobby.orders.removeIf(order -> {
+            if (!order.player().equals(player) || !order.buy()
+                    || RecoveryLoan.allowsBuy(lobby.market, order.symbol(), 1)) return false;
+            release(lobby, order);
+            return true;
+        });
+        sendDesk(session, desk);
+        if (cancelled) sendOrders(lobby, player);
+        broadcastMarket(lobby);
+    }
+
+    private static void requireEligibleBuy(Lobby lobby, PlayerWallet wallet, String symbol, int leverage) {
+        if (wallet.loanRepayWon() > 0 && !RecoveryLoan.allowsBuy(lobby.market, symbol, leverage))
+            throw new IllegalArgumentException("재기 대출을 받은 판에서는 일반 종목만 현금으로 매수할 수 있습니다.");
     }
 
     private void cancelOrder(Lobby lobby, UUID player, String idText) throws IOException {
@@ -1771,6 +1816,8 @@ public class LobbySocket extends TextWebSocketHandler {
     }
 
     private void broadcastMarket(Lobby lobby) throws IOException {
+        var loanOffers = new HashMap<UUID, Long>();
+        lobby.desks.forEach((player, desk) -> loanOffers.put(player, recoveryLoanAvailable(lobby, player, desk.wallet())));
         var history = lobby.market.history();
         var latest = history.isEmpty()
                 ? new Market.NewsItem(0, "news", List.of(), "", null, 0) : history.getLast();
@@ -1804,6 +1851,7 @@ public class LobbySocket extends TextWebSocketHandler {
             send(entry.getValue(), Map.ofEntries(Map.entry("type", "market"),
                     Map.entry("tutorial", lobby.tutorial == null ? Map.of() : lobby.tutorial.snapshot()),
                     Map.entry("portfolio", wallet.portfolio(market::pool)),
+                    Map.entry("recoveryLoanAvailableWon", loanOffers.get(entry.getKey())),
                     Map.entry("prices", prices), Map.entry("pools", pools),
                     Map.entry("holdings", wallet.holdings()), Map.entry("headline", latest.headline()),
                     Map.entry("newsKind", latest.kind()), Map.entry("newsNumber", latest.number()),
@@ -2307,6 +2355,7 @@ public class LobbySocket extends TextWebSocketHandler {
         lobby.offlineSince.remove(player);
         cancelAll(lobby, player);
         var leftDesk = lobby.desks.remove(player);
+        lobby.recoveryLoans.remove(player);
         if (leftDesk != null && !lobby.finished && lobby.tutorial == null) {
             playtest.summary(lobby.logName(), lobby.labels.get(player), leftDesk.timings());
         }

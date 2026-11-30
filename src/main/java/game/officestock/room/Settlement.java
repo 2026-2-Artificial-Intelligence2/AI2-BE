@@ -2,6 +2,7 @@ package game.officestock.room;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import game.officestock.market.Market;
+import game.officestock.player.PlayerWallet;
 import game.officestock.player.WorkDesk;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -120,18 +121,31 @@ final class Settlement {
                 : java.util.Optional.of(new Award("", List.copyOf(players), best));
     }
 
+    static long stockValueWon(PlayerWallet wallet, Market market) {
+        long value = 0;
+        for (var entry : wallet.holdings().entrySet()) {
+            if (entry.getValue() > 0)
+                value += wallet.liquidationValue(market.pool(entry.getKey()), entry.getValue());
+        }
+        return value;
+    }
+
+    static long netWorthWon(PlayerWallet.Balance balance, long stockValueWon) {
+        return balance.cashWon() + balance.reservedWon() + stockValueWon
+                - balance.loanRepayWon() - balance.marginDebtWon();
+    }
+
     static List<Standing> standings(Map<String, WorkDesk> desksByPlayer, Market market) {
         var rows = new ArrayList<Standing>();
         desksByPlayer.forEach((player, desk) -> {
             var balance = desk.wallet().balance();
             var holdings = new TreeMap<String, Long>();
-            long stockValue = 0;
             for (var entry : desk.wallet().holdings().entrySet()) {
                 if (entry.getValue() <= 0) continue;
                 holdings.put(entry.getKey(), entry.getValue());
-                stockValue += desk.wallet().liquidationValue(market.pool(entry.getKey()), entry.getValue());
             }
-            long net = balance.cashWon() + stockValue - balance.loanRepayWon() - balance.marginDebtWon();
+            long stockValue = stockValueWon(desk.wallet(), market);
+            long net = netWorthWon(balance, stockValue);
             rows.add(new Standing(0, player, net, balance.cashWon(), stockValue, balance.loanRepayWon(),
                     balance.marginDebtWon(), balance.workIncomeWon(), balance.completedTasks(), holdings, net < 0));
         });
