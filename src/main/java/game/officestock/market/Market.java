@@ -348,6 +348,17 @@ public final class Market {
         recordTrade(order.symbol(), before, quantity);
     }
 
+    /** 특명 업무 보상: 다음 속보에서 가장 크게 움직일 종목과 방향, 발표까지 남은 초. 방향만 알려 주고 폭은 숨긴다. */
+    public record Tip(String symbol, boolean up, long inSeconds) {}
+
+    public Tip nextNewsTip(long tick) {
+        var moves = upcoming().moves();
+        var biggest = moves.entrySet().stream()
+                .max((a, b) -> Integer.compare(Math.abs(a.getValue()), Math.abs(b.getValue()))).orElse(null);
+        if (biggest == null || biggest.getValue() == 0) return null;
+        return new Tip(biggest.getKey(), biggest.getValue() > 0, Math.max(0, nextNewsTick - tick) * TICK_SECONDS);
+    }
+
     private NewsCatalog.Card upcoming() {
         if (deck.isEmpty()) deck = MarketNews.shuffledDeck(news, random);
         return deck.getLast();
