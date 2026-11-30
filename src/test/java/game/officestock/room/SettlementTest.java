@@ -72,6 +72,32 @@ class SettlementTest {
     }
 
     @Test
+    void 일반_대출은_중도_상환과_퇴근_정산_모두_수수료를_한_번_반영한다() {
+        var market = market();
+        var desk = new WorkDesk(1_000_000, 35_000, 20, 0);
+        var wallet = desk.wallet();
+        wallet.takeCashLoan(2_000_000);
+        var recovery = new RecoveryLoan();
+        assertThat(recovery.availableWon(wallet, market, 20, 100)).isZero();
+        assertThat(recovery.availableWon(wallet, market, 60, 100)).isZero();
+        assertThatThrownBy(() -> wallet.takeLoan(100_000, 100_000)).hasMessageContaining("일반 대출");
+        assertThatThrownBy(() -> wallet.buy("MINT", market.pool("MINT"), 1, 2)).hasMessageContaining("일반 대출");
+
+        var before = Settlement.standings(Map.of("직원", desk), market).getFirst();
+        assertThat(before.cashLoanRepayWon()).isEqualTo(2_100_000);
+        assertThat(before.netWorthWon()).isEqualTo(900_000);
+        wallet.reserveCash(1_000_000);
+        assertThatThrownBy(wallet::repayCashLoan).hasMessageContaining("현금");
+        wallet.releaseCash(1_000_000);
+        wallet.repayCashLoan();
+        var after = Settlement.standings(Map.of("직원", desk), market).getFirst();
+        assertThat(after.cashLoanRepayWon()).isZero();
+        assertThat(after.netWorthWon()).isEqualTo(before.netWorthWon());
+        assertThat(recovery.availableWon(wallet, market, 61, 100)).isEqualTo(4_100_000);
+        assertThat(wallet.buy("MINT", market.pool("MINT"), 1, 2).borrowedWon()).isPositive();
+    }
+
+    @Test
     void 순자산은_청산가로_평가하고_대출과_빚을_뺀다() {
         var market = market();
         var rich = new WorkDesk(10_000_000, 35_000, 20, 0);

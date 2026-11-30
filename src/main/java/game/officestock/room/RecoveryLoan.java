@@ -20,7 +20,8 @@ final class RecoveryLoan {
             return 0;
         }
         if (lowEquitySince < 0) lowEquitySince = second;
-        if (second * 2 < roundSeconds || second >= roundSeconds || second - lowEquitySince < REQUIRED_SECONDS) return 0;
+        if (balance.cashLoanRepayWon() > 0 || second * 2 < roundSeconds || second >= roundSeconds
+                || second - lowEquitySince < REQUIRED_SECONDS) return 0;
         return RECOVERY_TARGET_WON - Math.max(netWorth, 0);
     }
 }

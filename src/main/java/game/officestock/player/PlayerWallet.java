@@ -19,6 +19,10 @@ public final class PlayerWallet {
     private long realizedWon;
     /** 비상 대출을 받았으면 퇴근 때 갚을 원리금. 0이면 아직 안 받았다. 한 판에 한 번. */
     private long loanRepayWon;
+    public static final long CASH_LOAN_LIMIT_WON = 2_000_000;
+    public static final int CASH_LOAN_FEE_PERCENT = 5;
+    private long cashLoanPrincipalWon;
+    private long cashLoanRepayWon;
     /** 걸어 둔 지정가 매수 주문에 묶인 현금(쓸 수 있는 현금 cashWon과 따로 센다). */
     private long reservedWon;
     /** 종목별 신용 매수 빚(이자가 붙으면 늘어난다). 그 종목을 팔 때 먼저 갚는다. */
@@ -106,6 +110,8 @@ public final class PlayerWallet {
         if (leverage < 1) throw new IllegalArgumentException("배수를 확인하세요.");
         if (leverage > 1 && loanRepayWon > 0)
             throw new IllegalArgumentException("재기 대출을 받은 판에서는 신용 매수를 할 수 없습니다.");
+        if (leverage > 1 && cashLoanRepayWon > 0)
+            throw new IllegalArgumentException("일반 대출을 갚은 뒤에 신용 매수를 할 수 있습니다.");
         long nextHolding = Math.addExact(holdings.getOrDefault(symbol, 0L), quantity);
         long quote = pool.quoteBuy(quantity);
         if (quote == Long.MAX_VALUE) throw new IllegalArgumentException("매수할 수 없는 수량입니다.");
@@ -223,6 +229,7 @@ public final class PlayerWallet {
     /** 대출 현금을 받고, 퇴근에 갚을 금액을 저장한다. 신청 자격은 호출하는 쪽이 확인한다. */
     public void takeLoan(long amountWon, long repayWon) {
         if (loanRepayWon > 0) throw new IllegalStateException("재기 대출은 한 판에 한 번만 받을 수 있습니다.");
+        if (cashLoanRepayWon > 0) throw new IllegalStateException("일반 대출을 먼저 갚아 주세요.");
         if (amountWon <= 0 || repayWon < amountWon) throw new IllegalArgumentException("대출 조건을 확인하세요.");
         cashWon = Math.addExact(cashWon, amountWon);
         loanRepayWon = repayWon;
@@ -232,6 +239,24 @@ public final class PlayerWallet {
         return loanRepayWon;
     }
 
+    public void takeCashLoan(long amountWon) {
+        if (cashLoanPrincipalWon > 0) throw new IllegalStateException("일반 대출은 한 판에 한 번만 받을 수 있습니다.");
+        if (loanRepayWon > 0 || totalMarginDebt() > 0)
+            throw new IllegalStateException("신용 빚이나 재기 대출이 남아 있으면 일반 대출을 받을 수 없습니다.");
+        if (amountWon <= 0 || amountWon > CASH_LOAN_LIMIT_WON)
+            throw new IllegalArgumentException("일반 대출 가능액을 확인하세요.");
+        cashWon = Math.addExact(cashWon, amountWon);
+        cashLoanPrincipalWon = amountWon;
+        cashLoanRepayWon = amountWon + (amountWon * CASH_LOAN_FEE_PERCENT + 99) / 100;
+    }
+
+    public void repayCashLoan() {
+        if (cashLoanRepayWon == 0) throw new IllegalStateException("갚을 일반 대출이 없습니다.");
+        if (cashWon < cashLoanRepayWon) throw new IllegalStateException("상환에 필요한 현금이 부족합니다.");
+        cashWon -= cashLoanRepayWon;
+        cashLoanRepayWon = 0;
+    }
+
     /** @param cashWon 지금 쓸 수 있는 현금 @param reservedWon 지정가 매수 주문에 묶인 현금 */
     /**
      * @param cashWon 지금 쓸 수 있는 현금(신용 빚을 갚느라 음수일 수 있다)
@@ -239,10 +264,11 @@ public final class PlayerWallet {
      * @param marginDebtWon 신용 매수 빚 합계
      */
     public record Balance(long cashWon, long workIncomeWon, long completedTasks, long loanRepayWon,
-                          long reservedWon, long marginDebtWon) {}
+                          long reservedWon, long marginDebtWon, long cashLoanPrincipalWon, long cashLoanRepayWon) {}
 
     public Balance balance() {
-        return new Balance(cashWon, workIncomeWon, completedTasks, loanRepayWon, reservedWon, totalMarginDebt());
+        return new Balance(cashWon, workIncomeWon, completedTasks, loanRepayWon, reservedWon, totalMarginDebt(),
+                cashLoanPrincipalWon, cashLoanRepayWon);
     }
 
     public long marginDebt(String symbol) {

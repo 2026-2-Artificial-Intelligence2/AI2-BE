@@ -587,6 +587,10 @@ public class LobbySocket extends TextWebSocketHandler {
                     takeRecoveryLoan(session, member, command.substring("LOAN".length()).strip());
                     return;
                 }
+                if (command.equals("CASH_LOAN") || command.startsWith("CASH_LOAN ") || command.equals("REPAY_CASH_LOAN")) {
+                    cashLoanCommand(session, member, command);
+                    return;
+                }
                 if (command.startsWith("WORK ")) {
                     submitWork(session, member, command);
                     return;
@@ -1254,10 +1258,7 @@ public class LobbySocket extends TextWebSocketHandler {
     private void takeRecoveryLoan(WebSocketSession session, Membership member, String amountText) throws IOException {
         var lobby = member.lobby();
         var player = member.player();
-        var desk = lobby.desks.get(player);
-        var seat = lobby.patrol.seats.get(player);
-        if (desk == null || seat == null || (seat.view != Patrol.View.WORK && seat.view != Patrol.View.MARKET))
-            throw new IllegalStateException("업무 창이나 주식 창에서 재기 대출을 신청하세요.");
+        var desk = loanDesk(member);
         var wallet = desk.wallet();
         if (wallet.loanRepayWon() > 0) throw new IllegalStateException("재기 대출은 한 판에 한 번만 받을 수 있습니다.");
         long available = recoveryLoanAvailable(lobby, player, wallet);
@@ -1268,6 +1269,25 @@ public class LobbySocket extends TextWebSocketHandler {
         wallet.takeLoan(amount, amount);
         sendDesk(session, desk);
         broadcastMarket(lobby);
+    }
+
+    private void cashLoanCommand(WebSocketSession session, Membership member, String command) throws IOException {
+        var desk = loanDesk(member);
+        if (command.equals("REPAY_CASH_LOAN")) desk.wallet().repayCashLoan();
+        else desk.wallet().takeCashLoan(parsePositive(command.substring("CASH_LOAN".length()).strip(),
+                "대출 금액은 1원 이상의 정수여야 합니다."));
+        sendDesk(session, desk);
+        broadcastMarket(member.lobby());
+    }
+
+    private static WorkDesk loanDesk(Membership member) {
+        var lobby = member.lobby();
+        var desk = lobby.desks.get(member.player());
+        var seat = lobby.patrol.seats.get(member.player());
+        if (lobby.tutorial != null || desk == null || seat == null
+                || (seat.view != Patrol.View.WORK && seat.view != Patrol.View.MARKET))
+            throw new IllegalStateException("일반 게임의 업무 창이나 주식 창에서 대출을 이용하세요.");
+        return desk;
     }
 
     private void cancelOrder(Lobby lobby, UUID player, String idText) throws IOException {
@@ -1747,6 +1767,7 @@ public class LobbySocket extends TextWebSocketHandler {
                     s.workIncomeWon(), (int) s.completedTasks(), wrong, meetings.getOrDefault(s.player(), 0),
                     playerTrades.size(), s.loanRepayWon())
                     .withDevice(deviceByLabel.get(s.player()))
+                    .withCashLoanPrincipal(desk == null ? 0 : desk.wallet().balance().cashLoanPrincipalWon())
                     .withTradeDetails(playerTrades));
         }
         try {
@@ -1838,6 +1859,8 @@ public class LobbySocket extends TextWebSocketHandler {
                     Map.entry("tutorial", lobby.tutorial == null ? Map.of() : lobby.tutorial.snapshot()),
                     Map.entry("portfolio", wallet.portfolio(market::pool)),
                     Map.entry("recoveryLoanAvailableWon", loanOffers.get(entry.getKey())),
+                    Map.entry("cashLoan", lobby.tutorial == null ? Map.of("limitWon", PlayerWallet.CASH_LOAN_LIMIT_WON,
+                            "feePercent", PlayerWallet.CASH_LOAN_FEE_PERCENT) : Map.of()),
                     Map.entry("prices", prices), Map.entry("pools", pools),
                     Map.entry("holdings", wallet.holdings()), Map.entry("headline", latest.headline()),
                     Map.entry("newsKind", latest.kind()), Map.entry("newsNumber", latest.number()),
