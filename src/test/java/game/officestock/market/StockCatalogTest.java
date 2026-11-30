@@ -41,21 +41,21 @@ class StockCatalogTest {
     }
 
     @Test
-    void 레버리지와_인버스를_합쳐_최대_네_개를_뽑는다() {
+    void 레버리지와_인버스를_합쳐_최대_다섯_개를_뽑는다() {
         var stocks = new ArrayList<>(catalog().stocks());
         for (int i = 0; i < 5; i++) {
             stocks.add(new StockCatalog.Stock("S" + i + "INV", "인버스 " + i, 10_000, 1_000, 0,
                     List.of(), "S" + i, -1.0, null));
         }
         var full = new StockCatalog(stocks);
-        var selected = full.limitDerived(4, new SplittableRandom(1));
+        var selected = full.limitDerived(5, new SplittableRandom(1));
 
-        assertThat(selected.stocks().stream().filter(StockCatalog.Stock::derived)).hasSize(4);
+        assertThat(selected.stocks().stream().filter(StockCatalog.Stock::derived)).hasSize(5);
         assertThat(selected.stocks().stream().filter(s -> !s.derived()))
                 .containsExactlyElementsOf(full.stocks().stream().filter(s -> !s.derived()).toList());
         assertThat(stocks).containsSubsequence(selected.stocks());
         var small = catalog();
-        assertThat(small.limitDerived(4, new SplittableRandom(1))).isSameAs(small);
+        assertThat(small.limitDerived(5, new SplittableRandom(1))).isSameAs(small);
     }
 
     @Test
