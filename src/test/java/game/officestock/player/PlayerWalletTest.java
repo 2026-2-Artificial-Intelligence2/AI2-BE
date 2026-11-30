@@ -84,12 +84,15 @@ class PlayerWalletTest {
     }
 
     @Test
-    void 업무_수당은_순서대로_한_번씩만_준다() {
+    void 업무_수당은_한_번씩만_주고_건너뛴_번호_다음도_준다() {
         var wallet = new PlayerWallet(0, FEE_BPS);
         wallet.rewardCompletedTask(1, 35_000);
         wallet.rewardCompletedTask(1, 35_000);
         assertThat(wallet.balance().cashWon()).isEqualTo(35_000);
-        assertThatThrownBy(() -> wallet.rewardCompletedTask(3, 35_000)).isInstanceOf(IllegalArgumentException.class);
+        wallet.rewardCompletedTask(3, 35_000);   // 2번은 건너뛰었다(업무 순서는 WorkDesk가 지킨다)
+        wallet.rewardCompletedTask(2, 35_000);   // 지난 번호는 주지 않는다
+        assertThat(wallet.balance().cashWon()).isEqualTo(70_000);
+        assertThat(wallet.balance().completedTasks()).isEqualTo(2);
     }
 
     @Test

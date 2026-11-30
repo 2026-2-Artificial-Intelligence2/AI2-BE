@@ -13,6 +13,7 @@ import java.util.concurrent.ThreadLocalRandom;
  *   <li>연속 HARD_STREAK번부터는 어려운 업무가 나오고 HARD_BONUS_WON을 더 준다.</li>
  *   <li>긴급 업무(부장님 지시)는 제한 시간 안에 끝내면 그 건 수당이 두 배다.</li>
  *   <li>오늘의 실적 목표(건수)를 채우면 퇴근 때 성과급을 준다.</li>
+ *   <li>건너뛰기: 수당 없이 다음 업무로 넘어가고 연속이 끊긴다(업무 게이지는 방이 올린다). 실적 목표에 세지 않는다.</li>
  * </ul>
  */
 public final class WorkDesk {
@@ -26,7 +27,7 @@ public final class WorkDesk {
     private boolean hard;
     /** 긴급 업무 마감(판 경과 초). 긴급이 아니면 -1. */
     private long urgentUntilSecond = -1;
-    private int urgentDone, urgentMissed;
+    private int urgentDone, urgentMissed, skipped;
     /** 오늘의 실적 목표(건수, 0이면 없음)와 채웠을 때 성과급. */
     private int goalTasks;
     private long goalBonusWon;
@@ -133,6 +134,7 @@ public final class WorkDesk {
         return true;
     }
 
+    public int skipped() { return skipped; }
     public int urgentDone() { return urgentDone; }
     public int urgentMissed() { return urgentMissed; }
 
@@ -199,6 +201,26 @@ public final class WorkDesk {
         workingNanos = 0;
         wrongAnswers = 0;
         return timing;
+    }
+
+    /**
+     * 지금 업무를 건너뛴다. 수당은 없고 연속이 끊기며, 긴급 업무였으면 놓친 것으로 센다. 업무 번호는 그대로 다음으로 넘어간다.
+     * @return 건너뛴 업무가 긴급이었으면 true
+     */
+    public boolean skip(long number, long nowNanos) {
+        if (practice) throw new IllegalStateException("튜토리얼에서는 건너뛸 수 없습니다.");
+        if (number != current.number()) throw new IllegalArgumentException("현재 업무 번호를 확인하세요.");
+        boolean wasUrgent = urgentUntilSecond >= 0;
+        if (wasUrgent) urgentMissed++;
+        urgentUntilSecond = -1;
+        streak = 0;
+        skipped++;
+        observeView(lastWorking, nowNanos);
+        current = nextTask(number + 1);
+        taskStartedNanos = nowNanos;
+        workingNanos = 0;
+        wrongAnswers = 0;
+        return wasUrgent;
     }
 
     private Task nextTask(long number) {

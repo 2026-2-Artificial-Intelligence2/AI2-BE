@@ -578,6 +578,10 @@ public class LobbySocket extends TextWebSocketHandler {
                     submitWork(session, member, command);
                     return;
                 }
+                if (command.startsWith("SKIP ")) {
+                    skipWork(session, member, command.substring(5).strip());
+                    return;
+                }
                 if (command.startsWith("BUY ") || command.startsWith("SELL ")
                         || command.startsWith("BUYWON ") || command.startsWith("SELLWON ")) {
                     trade(session, member, command);
@@ -915,6 +919,28 @@ public class LobbySocket extends TextWebSocketHandler {
                     "message", label + "이(가) 비상 대출 " + String.format("%,d", amount) + "원을 받았습니다."));
         }
         broadcastMarket(lobby);
+    }
+
+    /** 업무를 건너뛰면 오르는 업무 게이지(틀린 것보다 크다: 수당도 연속도 잃는다). */
+    static final double SKIP_SUSPICION = 15;
+
+    /** "SKIP 번호": 지금 업무를 건너뛴다. 수당 없음, 연속 끊김, 업무 게이지 +15(긴급이었으면 놓친 것). */
+    private void skipWork(WebSocketSession session, Membership member, String numberText) throws IOException {
+        var lobby = member.lobby();
+        var desk = lobby.desks.get(member.player());
+        if (desk == null) throw new IllegalStateException("게임 시작 후 업무를 건너뛸 수 있습니다.");
+        if (lobby.patrol.seats.get(member.player()).view != Patrol.View.WORK) throw new IllegalStateException("업무 창에서 건너뛰세요.");
+        if (lobby.lunchTime()) throw new IllegalStateException("점심시간에는 업무 창이 잠겨 있습니다.");
+        long number;
+        try {
+            number = Long.parseLong(numberText);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("업무 번호를 확인하세요.");
+        }
+        boolean urgent = desk.skip(number, System.nanoTime());
+        lobby.patrol.raise(member.player(), urgent ? SKIP_SUSPICION + URGENT_MISS_SUSPICION : SKIP_SUSPICION,
+                lobby.tick / TICKS_PER_PATROL_BEAT);
+        sendDesk(session, desk);
     }
 
     /** 틀린 업무 한 번에 오르는 업무 게이지. */
@@ -1510,6 +1536,7 @@ public class LobbySocket extends TextWebSocketHandler {
             view.put("goalBonusWon", bonus);
             view.put("urgentDone", desk.urgentDone());
             view.put("urgentMissed", desk.urgentMissed());
+            view.put("skipped", desk.skipped());
             workResults.put(label, view);
         });
         lobby.workResults = workResults;

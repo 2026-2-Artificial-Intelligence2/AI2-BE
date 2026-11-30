@@ -127,4 +127,27 @@ class WorkDeskTest {
             }
         }
     }
+
+    @Test
+    void 건너뛰면_수당_없이_다음_업무로_가고_연속이_끊기며_목표에_세지_않는다() {
+        var desk = desk();
+        desk.setGoal(2, 4_000);
+        solve(desk);
+        solve(desk);
+        long income = desk.wallet().balance().workIncomeWon();
+        var task = desk.state().task();
+        assertThat(desk.startUrgent(10, 30)).isTrue();
+        assertThat(desk.skip(task.number(), 1)).isTrue();          // 긴급이었다
+        assertThat(desk.urgentMissed()).isEqualTo(1);
+        assertThat(desk.skipped()).isEqualTo(1);
+        assertThat(desk.state().task().number()).isEqualTo(task.number() + 1);
+        assertThat(desk.state().streak()).isZero();
+        assertThat(desk.wallet().balance().workIncomeWon()).isEqualTo(income);
+        assertThat(desk.wallet().balance().completedTasks()).isEqualTo(2);
+        assertThat(solve(desk)).isEqualTo(5_000);                  // 번호가 건너뛰어도 수당을 받는다
+        assertThat(desk.wallet().balance().completedTasks()).isEqualTo(3);
+        assertThatThrownBy(() -> desk.skip(1, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new WorkDesk(10_000_000, 5_000, 20, 0, true).skip(1, 1))
+                .isInstanceOf(IllegalStateException.class);
+    }
 }

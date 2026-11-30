@@ -10,6 +10,8 @@ public final class PlayerWallet {
     private long cashWon;
     private long workIncomeWon;
     private long completedTasks;
+    /** 마지막으로 수당을 준 업무 번호. 건너뛴 업무가 있으면 번호가 건수보다 크다. */
+    private long lastPaidTask;
     private final Map<String, Long> holdings = new HashMap<>();
     /** 종목별 지금 들고 있는 주식의 매수 원가(평균법). 일부를 팔면 판 비율만큼 줄어든다. */
     private final Map<String, Long> costBasis = new HashMap<>();
@@ -199,16 +201,14 @@ public final class PlayerWallet {
         if (taskNumber <= 0 || rewardWon <= 0) {
             throw new IllegalArgumentException("업무 번호와 수당은 양수여야 합니다.");
         }
-        if (taskNumber <= completedTasks) return;
-        if (taskNumber != completedTasks + 1) {
-            throw new IllegalArgumentException("현재 배정된 업무가 아닙니다.");
-        }
+        if (taskNumber <= lastPaidTask) return;   // 같은 업무를 두 번 받지 않는다
 
         long nextCash = Math.addExact(cashWon, rewardWon);
         long nextIncome = Math.addExact(workIncomeWon, rewardWon);
         cashWon = nextCash;
         workIncomeWon = nextIncome;
-        completedTasks = taskNumber;
+        completedTasks++;
+        lastPaidTask = taskNumber;
     }
 
     /** 업무 성과급(오늘의 실적 목표). 현금과 업무 수입에 더한다. */
