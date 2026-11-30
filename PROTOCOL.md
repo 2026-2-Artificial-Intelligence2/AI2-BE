@@ -9,9 +9,9 @@
 - **보내는 형식:** 클라이언트 → 서버는 **한 줄 텍스트 명령**이다(예: `BUY MOON 10`). 앞뒤 공백은 무시한다.
 - **받는 형식:** 서버 → 클라이언트는 **JSON 객체**이고, `type` 필드로 종류를 구분한다.
 - **hello:** 연결 직후 `{"type":"hello","requestIds":true,"device":true}`가 온다. 점검 대기 중이면 `"maintenance":"공지 문구"`가 붙는다. `device`가 true면 화면은 `DEVICE 기기열쇠`를 보낸다.
-- **요청 ID:** 연결 직후 `{"type":"hello","requestIds":true}`를 받으면 명령을 `{"requestId":"42","command":"LOAN 100"}` 형식으로 보낼 수 있다. ID는 연결 안에서 고유하게 정하며 영문, 숫자, 밑줄, 하이픈 1~64자다.
+- **요청 ID:** 연결 직후 `{"type":"hello","requestIds":true}`를 받으면 명령을 `{"requestId":"42","command":"BUY MOON 10"}` 형식으로 보낼 수 있다. ID는 연결 안에서 고유하게 정하며 영문, 숫자, 밑줄, 하이픈 1~64자다.
 - **성공:** JSON 요청에는 기존 결과 메시지에 이어 `{"type":"ack","requestId":"42"}`가 온다. 텍스트 명령은 기존 결과 메시지만 보낸다.
-- **실패:** `{"type":"error","command":"LOAN","requestId":"42","message":"…"}`가 온다. 텍스트 명령에 대한 오류에는 `requestId`가 없다. `command`는 명령 이름(예: `MIC`, `VOICE SIGNAL`)이고 `message`는 화면에 보여 줄 수 있는 한국어 문장이다.
+- **실패:** `{"type":"error","command":"BUY","requestId":"42","message":"…"}`가 온다. 텍스트 명령에 대한 오류에는 `requestId`가 없다. `command`는 명령 이름(예: `MIC`, `VOICE SIGNAL`)이고 `message`는 화면에 보여 줄 수 있는 한국어 문장이다.
 - `MIC`나 `VOICE SIGNAL`처럼 성공 확인이 필요 없는 명령은 텍스트로 보내면 된다.
 - **이름 규칙:** 금액은 모두 원 단위 정수(`…Won`)이고, 시간은 판 경과 초(`second`, 출근 전은 음수)다. 종목은 고정 코드(`MINT`, `MOON`, `OURS` …)로 주고받고, 이름은 `catalog` 메시지로 받는다. 플레이어 이름은 `P1`, `P2` …(입장 순서로 정해지고 다시 하기를 해도 유지된다)이다.
 
@@ -123,7 +123,6 @@
 | `SELLWON MOON 10000` | 그 금액 이상을 받는 데 필요한 만큼 판다. |
 | `LIMIT BUY MOON 980 30` / `LIMIT SELL MOON 1100 20` | 지정가 주문을 건다(가격, 수량). 개수 제한은 없다(안전장치 100건). 매수는 가격×수량과 거래 비용을 묶는다. 결과로 `work`(묶인 현금)와 `orders`가 온다. 조건이 맞으면 언제든(화면과 상관없이) 체결되고, 그때 `fill`(`limit: true`)·`orders`·`work`·`myTrades`가 온다. |
 | `CANCEL 7` | 내 지정가 주문을 취소한다. |
-| `LOAN 50000` | 비상 대출(한 판에 한 번, 1원~상한). 훈계 중이 아니면 어느 창에서나 된다. 모두에게 `notice`가 간다. |
 
 ### 음성 대화 (방 안 언제나, 솔로 제외)
 
@@ -182,9 +181,8 @@
            {"id":"OURS","name":"우리회사","sector":"IT 서비스"},{"id":"SSCAR","name":"삼성자동차","sector":"자동차"}, …,
            {"id":"MOON3X","name":"달나라로봇 3X","sector":"로봇","underlying":"MOON","leverage":"3.0"},
            {"id":"OURSINV","name":"우리회사 인버스","sector":"IT 서비스","underlying":"OURS","leverage":"-1.0"}],
- "loan":{"interestPercent":20,"maxWon":10000000},
  "feeBps":20,
- "margin":{"leverages":[2,3,5],"interestBpsPerMinute":10,"maintenancePercent":10}}
+ "margin":{"leverages":[2,3],"interestBpsPerMinute":10,"maintenancePercent":10}}
 ```
 
 - `underlying`·`leverage`가 있으면 레버리지·인버스 종목이다(배수는 문자열). 차트에 기초 종목의 뉴스도 표시하면 된다.
@@ -387,7 +385,6 @@
 ### `notice` — 사내 소식
 
 ```json
-{"type":"notice","message":"P2이(가) 비상 대출 10,000,000원을 받았습니다."}
 {"type":"notice","message":"P2의 달나라로봇 신용 포지션이 반대매매됐습니다."}
 ```
 
