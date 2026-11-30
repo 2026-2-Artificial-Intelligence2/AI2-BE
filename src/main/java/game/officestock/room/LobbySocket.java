@@ -1138,7 +1138,18 @@ public class LobbySocket extends TextWebSocketHandler {
         }
         long confirmedPrice = "news".equals(kind) ? tutorialSalePrice(lobby) : 0;
         lobby.market.advanceTutorial(lobby.tick, kind, tutorial.symbol, confirmedPrice);
+        if (tutorial.step == Tutorial.Step.LOOK) advanceTutorialDance(lobby);
         broadcastMarket(lobby);
+    }
+
+    private static void advanceTutorialDance(Lobby lobby) {
+        var player = lobby.game.snapshot().hostId();
+        var seat = lobby.patrol.seats.get(player);
+        if (!seat.dancing || !seat.present) return;
+        var wallet = lobby.desks.get(player).wallet();
+        if (!Patrol.advanceDanceProgress(seat)) return;
+        wallet.addFeeWaiver(1);
+        seat.dancing = false;
     }
 
     private static long tutorialSalePrice(Lobby lobby) {
@@ -1174,6 +1185,11 @@ public class LobbySocket extends TextWebSocketHandler {
 
     private void nextTutorialStep(Lobby lobby, UUID player) throws IOException {
         if (lobby.tutorial.step == Tutorial.Step.WORK_AGAIN) lobby.patrol.walking = false;
+        if (lobby.tutorial.step == Tutorial.Step.LOOK) {
+            var seat = lobby.patrol.seats.get(player);
+            seat.dancing = false;
+            seat.danceSeconds = 0;
+        }
         lobby.tutorial.next();
         lobby.desks.get(player).observeView(false, System.nanoTime());
         broadcastMarket(lobby);

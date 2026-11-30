@@ -349,12 +349,15 @@ final class Patrol {
                 }
                 continue;
             }
-            if (++seat.danceSeconds >= DANCE_SECONDS_PER_WAIVER) {
-                seat.danceSeconds = 0;
-                filled.add(e.getKey());
-            }
+            if (advanceDanceProgress(seat)) filled.add(e.getKey());
         }
         return filled;
+    }
+
+    static boolean advanceDanceProgress(Seat seat) {
+        if (++seat.danceSeconds < DANCE_SECONDS_PER_WAIVER) return false;
+        seat.danceSeconds = 0;
+        return true;
     }
 
     /** 순찰 사이 쉬는 박자. 기분이 나쁠수록 짧고(자주 돈다), 좋을수록 길다. */
