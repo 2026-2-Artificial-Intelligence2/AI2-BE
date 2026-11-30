@@ -12,6 +12,19 @@ class PriceDriftTest {
     }
 
     @Test
+    void 하한에_도달하면_시간만으로_반등하지_않고_새_호재로는_회복할_수_있다() {
+        var random = new SplittableRandom(1);
+        var drift = new PriceDrift(10_000, 0);
+        drift.onTrade(10_000, 50);
+        for (int tick = 0; tick < 100; tick++) {
+            assertThat(step(drift, random)).isEqualTo(500);
+        }
+        drift.onNews(20, false, random);
+        for (int tick = 0; tick < 100; tick++) step(drift, random);
+        assertThat(step(drift, random)).isEqualTo(600);
+    }
+
+    @Test
     void 반대_방향_뉴스가_나오면_천천히_오르던_기세가_꺾인다() {
         var random = new SplittableRandom(3);
         var drift = new PriceDrift(10_000, 0.01);
