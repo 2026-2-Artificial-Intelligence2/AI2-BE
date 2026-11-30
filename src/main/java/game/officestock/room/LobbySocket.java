@@ -1040,9 +1040,7 @@ public class LobbySocket extends TextWebSocketHandler {
                     && lobby.tick + urgentTicks < lobby.sessionTicks;
             lobby.nextUrgent.put(player, second + (available ? random.nextInt(URGENT_GAP_MIN, URGENT_GAP_MAX + 1) : 15));
             if (available && desk.startUrgent(second, URGENT_SECONDS)) {
-                send(session, Map.of("type", "notice", "message",
-                        "부장님: \"급한 건이야! " + URGENT_SECONDS + "초 안에 처리해.\" 지금 업무가 긴급 업무가 됐어요. 끝내면 수당 2배, 놓치면 업무 게이지 +"
-                        + (int) URGENT_MISS_SUSPICION + "."));
+                // 남은 시간·보상·패널티는 화면 위 알림 띠가 보여 준다(공지를 따로 보내면 겹친다).
                 sendDesk(session, desk);
             }
         }
@@ -1082,8 +1080,7 @@ public class LobbySocket extends TextWebSocketHandler {
             if (available && desk.offerMission(second)) {
                 lobby.missionOffers.put(player, offered + 1);
                 lobby.nextMission.put(player, second + Math.max(120, lobby.sessionSeconds / 4) + random.nextInt(0, 31));
-                send(session, Map.of("type", "notice", "message", "부장님: \"자네, 특명이야. 어려운 건데 해 보겠나?\" "
-                        + WorkDesk.MISSION_OFFER_SECONDS + "초 안에 받을지 고르세요."));
+                // 제안 내용(보상·패널티·남은 시간)은 화면 위 알림 띠가 보여 준다.
                 sendDesk(session, desk);
             } else {
                 lobby.nextMission.put(player, second + 15);
@@ -1097,12 +1094,7 @@ public class LobbySocket extends TextWebSocketHandler {
         var desk = lobby.desks.get(member.player());
         if (desk == null) throw new IllegalStateException("게임 시작 후 받을 수 있습니다.");
         switch (answer) {
-            case "ACCEPT" -> {
-                desk.acceptMission(lobby.tick * Market.TICK_SECONDS, random);
-                send(session, Map.of("type", "notice", "message", "특명 업무를 받았어요. " + WorkDesk.MISSION_SECONDS
-                        + "초 안에 업무 창에서 풀면 " + String.format("%,d", WorkDesk.MISSION_REWARD_WON)
-                        + "원과 기밀 정보를 받아요."));
-            }
+            case "ACCEPT" -> desk.acceptMission(lobby.tick * Market.TICK_SECONDS, random);
             case "DECLINE" -> desk.declineMission();
             default -> throw new IllegalArgumentException("MISSION ACCEPT 또는 MISSION DECLINE으로 답하세요.");
         }
