@@ -288,19 +288,32 @@ public final class Market {
     }
 
     public void advance(long tick) {
+        advance(tick, false, null, null);
+    }
+
+    public void advanceTutorial(long tick, String kind, String symbol) {
+        advance(tick, true, kind, symbol);
+    }
+
+    private void advance(long tick, boolean practice, String kind, String lessonSymbol) {
         second = tick * TICK_SECONDS;
-        if (tick == nextNewsTick - RUMOR_LEAD_TICKS && random.nextDouble() < RUMOR_CHANCE) {
+        if (!practice && tick == nextNewsTick - RUMOR_LEAD_TICKS && random.nextDouble() < RUMOR_CHANCE) {
             spreadRumor();
         }
         newsThisTick.clear();
         var due = scheduled.stream().filter(s -> s.tick() <= tick).toList();
         scheduled.removeAll(due);
         due.forEach(s -> s.action().run());
-        if (tick == nextNewsTick) {
+        if ("rumor".equals(kind)) {
+            announce(kind, lessonSymbol, 4, NewsCatalog.NAME + " 신규 계약설이 돌고 있어요");
+        } else if ("news".equals(kind)) {
+            announce(kind, lessonSymbol, -9, NewsCatalog.NAME + " 계약 협상 결렬 공식 발표");
+        }
+        if (!practice && tick == nextNewsTick) {
             publishNews();
             nextNewsTick += newsInterval();
         }
-        if (whale != null) moveWhale(tick);
+        if (!practice && whale != null) moveWhale(tick);
         double scale = tick >= closingTick ? CLOSING_VOLATILITY : 1;
         // 속보가 난 종목은 그 순간 남은 차이의 NEWS_GAP만큼 바로 움직인다. 천천히 따라가면 먼저 사는 쪽이 거저 먹는다.
         drifts.forEach((symbol, drift) -> pools.get(symbol).moveToward(drift.advance(scale, random),

@@ -43,7 +43,7 @@ final class TaskFactory {
             "분기 반품 금액", "신규 거래처 첫 주문", "팀별 야근 식대", "창고별 재고 금액", "연말 선물 구매 내역",
             "온라인몰 일 매출", "택배비 정산");
 
-    private static Made sheet(RandomGenerator random) {
+    static Made sheet(RandomGenerator random) {
         // 쫓기면서도 암산으로 몇 초 안에 끝낼 수 있게 2~3행, 100 단위 금액만 쓴다.
         int rows = random.nextInt(2, 4);
         var picked = new ArrayList<>(CLIENTS);

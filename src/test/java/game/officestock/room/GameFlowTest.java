@@ -95,6 +95,94 @@ class GameFlowTest {
     }
 
     @Test
+    void 튜토리얼은_안내에서_멈추고_실제_업무와_매매를_완료한다() throws Exception {
+        var player = connect();
+        player.send("TUTORIAL");
+        var prompt = tutorialMarket(player, 0, "WORK", true);
+        assertThat(prompt.path("second").asLong()).isZero();
+        assertThat(player.request("SWITCH", "error").path("message").asText()).contains("튜토리얼");
+        var startWork = player.await("work", m -> true, 0);
+        var symbol = prompt.path("tutorial").path("symbol").asText();
+
+        int from = player.received.size();
+        int liveMessages = from;
+        player.send("TUTORIAL CONTINUE WORK");
+        player.await("market", m -> !m.path("tutorial").path("paused").asBoolean()
+                && m.path("second").asLong() > 0, from);
+        submitSheet(player, startWork);
+
+        tutorialMarket(player, from, "OPEN_MARKET", true);
+        from = player.received.size();
+        player.send("TUTORIAL CONTINUE WORK");
+        Thread.sleep(1200);
+        assertThat(player.received.subList(from, player.received.size())).isEmpty();
+
+        playTutorialStep(player, "OPEN_MARKET", "SWITCH", "SELECT_STOCK");
+        playTutorialStep(player, "SELECT_STOCK", "TUTORIAL ACTION SELECT_STOCK", "BUY");
+        var bought = playTutorialStep(player, "BUY", "BUY " + symbol + " 1", "HOLDINGS");
+        assertThat(bought.path("holdings").path(symbol).asInt()).isEqualTo(1);
+        playTutorialStep(player, "HOLDINGS", "TUTORIAL ACTION HOLDINGS", "RUMOR");
+
+        from = player.received.size();
+        player.send("TUTORIAL CONTINUE RUMOR");
+        var rumor = player.await("market", m -> m.path("tutorial").path("eventReady").asBoolean(), from);
+        assertThat(rumor.path("newsKind").asText()).isEqualTo("rumor");
+        assertThat(rumor.path("headline").asText()).contains("신규 계약설");
+        player.send("TUTORIAL ACTION RUMOR");
+        tutorialMarket(player, from, "NEWS", true);
+
+        from = player.received.size();
+        player.send("TUTORIAL CONTINUE NEWS");
+        var news = player.await("market", m -> m.path("tutorial").path("eventReady").asBoolean(), from);
+        assertThat(news.path("newsKind").asText()).isEqualTo("news");
+        assertThat(news.path("headline").asText()).contains("협상 결렬");
+        assertThat(news.path("prices").path(symbol).asLong()).isLessThan(rumor.path("prices").path(symbol).asLong());
+        player.send("TUTORIAL ACTION NEWS");
+        tutorialMarket(player, from, "BOSS", true);
+
+        from = player.received.size();
+        player.send("TUTORIAL CONTINUE BOSS");
+        assertThat(tutorialMarket(player, from, "BOSS", false).path("walking").asBoolean()).isTrue();
+        player.send("SWITCH");
+        tutorialMarket(player, from, "WORK_AGAIN", true);
+        var currentWork = player.await("work", m -> m.path("desk").path("task").path("number").asInt() == 2, liveMessages);
+        from = player.received.size();
+        player.send("TUTORIAL CONTINUE WORK_AGAIN");
+        tutorialMarket(player, from, "WORK_AGAIN", false);
+        submitSheet(player, currentWork);
+        var look = tutorialMarket(player, from, "LOOK", true);
+        assertThat(look.path("suspicion").asInt()).isLessThan(45);
+        playTutorialStep(player, "LOOK", "TUTORIAL ACTION LOOK", "REOPEN_MARKET");
+        playTutorialStep(player, "REOPEN_MARKET", "SWITCH", "SELL");
+        var sold = playTutorialStep(player, "SELL", "SELL " + symbol + " 1", "TRADES");
+        assertThat(sold.path("holdings").path(symbol).asInt()).isZero();
+        playTutorialStep(player, "TRADES", "TUTORIAL ACTION TRADES", "DONE");
+        player.request("LEAVE", "closed");
+        assertThat(player.received).noneMatch(m -> m.path("type").asText().equals("result"));
+    }
+
+    private static JsonNode tutorialMarket(Client player, int from, String step, boolean paused) throws Exception {
+        return player.await("market", m -> step.equals(m.path("tutorial").path("step").asText())
+                && m.path("tutorial").path("paused").asBoolean() == paused, from);
+    }
+
+    private static JsonNode playTutorialStep(Client player, String step, String action, String next) throws Exception {
+        int from = player.received.size();
+        player.send("TUTORIAL CONTINUE " + step);
+        tutorialMarket(player, from, step, false);
+        player.send(action);
+        return tutorialMarket(player, from, next, true);
+    }
+
+    private static void submitSheet(Client player, JsonNode work) throws Exception {
+        var task = work.path("desk").path("task");
+        assertThat(task.path("kind").asText()).isEqualTo("sheet");
+        long sum = 0;
+        for (var row : task.path("data").path("rows")) sum += row.path("amount").asLong();
+        player.send("WORK " + task.path("number").asLong() + " " + sum);
+    }
+
+    @Test
     void 텍스트_마이크_오류와_ID가_붙은_요청_응답을_구분한다() throws Exception {
         var player = connect();
         assertThat(player.await("hello", m -> true, 0).path("requestIds").asBoolean()).isTrue();

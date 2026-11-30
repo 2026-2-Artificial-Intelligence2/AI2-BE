@@ -268,6 +268,15 @@ final class Patrol {
         waypoint = next;
     }
 
+    void practiceApproach(Seat seat) {
+        var behind = AISLE.get(seat.stop);
+        var farther = AISLE.get(seat.stop - 1);
+        atDesk = false;
+        beat++;
+        seat.suspicion = Math.max(seat.suspicion, 45);
+        step(farther, behind);
+    }
+
     private void step(Point start, Point end) {
         from = start;
         to = end;

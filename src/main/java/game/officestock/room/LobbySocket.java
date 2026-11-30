@@ -216,6 +216,7 @@ public class LobbySocket extends TextWebSocketHandler {
         long tick;
         boolean finished;
         Thread marketClock;
+        Tutorial tutorial;
         /** 공지된 점심시간 [시작, 끝)과 부장님이 실제로 돌아오는 틱(일찍 복귀하면 끝보다 이르다). */
         long lunchStartTick;
         long lunchEndTick;
@@ -390,6 +391,15 @@ public class LobbySocket extends TextWebSocketHandler {
                     leave(lobby, member.player());
                     return;
                 }
+                if (lobby.tutorial != null) {
+                    if (command.startsWith("TUTORIAL ")) {
+                        tutorialCommand(lobby, member.player(), command);
+                        return;
+                    }
+                    if (!lobby.tutorial.allows(command)) {
+                        throw new IllegalStateException("튜토리얼 안내에 따라 진행해 주세요.");
+                    }
+                }
                 if (command.equals("RESTART")) {
                     if (!lobby.finished) throw new IllegalStateException("퇴근한 뒤에 다시 할 수 있습니다.");
                     lobby.game.reset(member.player());
@@ -453,6 +463,7 @@ public class LobbySocket extends TextWebSocketHandler {
                     lobby.desks.get(member.player())
                             .observeView(seat.view == Patrol.View.WORK, System.nanoTime());
                     send(session, Map.of("type", "view", "view", seat.view));
+                    if (lobby.tutorial != null) nextTutorialStep(lobby, member.player());
                     return;
                 }
                 if (command.equals("NEWS HISTORY")) {
@@ -494,6 +505,14 @@ public class LobbySocket extends TextWebSocketHandler {
             }
         } else if (command.equals("CREATE")) {
             create(session, false, sessionSeconds);
+        } else if (command.equals("TUTORIAL")) {
+            var lobby = create(session, true, 600, new Tutorial());
+            lobby.lock.lock();
+            try {
+                start(lobby, lobby.game.snapshot().hostId());
+            } finally {
+                lobby.lock.unlock();
+            }
         } else if (command.equals("SOLO") || command.startsWith("SOLO ")) {
             solo(session, command.substring(4).strip());
         } else if (command.startsWith("JOIN ")) {
@@ -531,12 +550,19 @@ public class LobbySocket extends TextWebSocketHandler {
         lobby.game.start(requester, Instant.now());
         lobby.sessionTicks = lobby.sessionSeconds / Market.TICK_SECONDS;
         lobby.market = newMarket(lobby.sessionSeconds, lobby.solo);
+        if (lobby.tutorial != null) {
+            lobby.tutorial.symbol = lobby.market.catalog().stocks().stream()
+                    .filter(stock -> !stock.derived()).findFirst().orElseThrow().id();
+        }
         lobby.lunchStartTick = Math.round(lobby.sessionTicks * LUNCH_START_FRACTION);
         lobby.lunchEndTick = lobby.lunchStartTick + Math.round(lobby.sessionTicks * LUNCH_LENGTH_FRACTION);
         boolean early = random.nextDouble() < lunchEarlyReturnChance;
         lobby.bossReturnTick = early
                 ? Math.max(lobby.lunchStartTick, lobby.lunchEndTick - EARLY_RETURN_SECONDS / Market.TICK_SECONDS)
                 : lobby.lunchEndTick;
+        if (lobby.tutorial != null) {
+            lobby.lunchStartTick = lobby.lunchEndTick = lobby.bossReturnTick = lobby.sessionTicks + 1;
+        }
         log.info("방 {} 점심 {}~{}초, 부장님 {}", lobby.logName(), lobby.lunchStartTick * Market.TICK_SECONDS,
                 lobby.lunchEndTick * Market.TICK_SECONDS, early ? "일찍 복귀" : "제때 복귀");
         var players = lobby.game.snapshot().players();
@@ -544,7 +570,12 @@ public class LobbySocket extends TextWebSocketHandler {
         long now = System.nanoTime();
         // 잠시 연결이 끊긴 사람도 참가자다. 돌아오면 자기 책상에서 이어서 한다.
         for (var player : players) {
-            lobby.desks.computeIfAbsent(player, id -> new WorkDesk(startingCashWon, workRewardWon, tradeFeeBps, now));
+            var desk = lobby.desks.computeIfAbsent(player, id ->
+                    new WorkDesk(startingCashWon, workRewardWon, tradeFeeBps, now, lobby.tutorial != null));
+            if (lobby.tutorial != null) {
+                desk.observeView(false, now);
+                lobby.patrol.seats.get(player).suspicion = 25;
+            }
             if (!lobby.clients.containsKey(player)) {
                 lobby.desks.get(player).observeView(false, now);
                 lobby.patrol.seats.get(player).present = false;
@@ -583,9 +614,12 @@ public class LobbySocket extends TextWebSocketHandler {
         }
         if (timing != null) {
             member.lobby().patrol.onWorkDone(member.player());
-            playtest.task(member.lobby().logName(), member.lobby().labels.get(member.player()), timing);
+            if (member.lobby().tutorial == null) {
+                playtest.task(member.lobby().logName(), member.lobby().labels.get(member.player()), timing);
+            }
         }
         sendDesk(session, desk);
+        if (timing != null && member.lobby().tutorial != null) nextTutorialStep(member.lobby(), member.player());
     }
 
     /**
@@ -818,7 +852,8 @@ public class LobbySocket extends TextWebSocketHandler {
         }
         execute(lobby, member.player(), symbol, buying, quantity, false, leverage, null);
         checkMargin(lobby, member.player());
-        broadcastMarket(lobby);
+        if (lobby.tutorial == null) broadcastMarket(lobby);
+        else nextTutorialStep(lobby, member.player());
     }
 
     /** 체결 하나를 처리하고 본인에게 알린다. 화면 확인은 부르는 쪽이 한다(지정가는 안 보고 있어도 체결된다). */
@@ -1047,6 +1082,15 @@ public class LobbySocket extends TextWebSocketHandler {
                 lobby.lock.lockInterruptibly();
                 try {
                     if (rooms.get(lobby.code) != lobby) return;
+                    if (lobby.tutorial != null) {
+                        if (lobby.tutorial.paused || lobby.clients.isEmpty()) continue;
+                        try {
+                            advanceTutorial(lobby);
+                        } catch (IOException e) {
+                            log.warn("튜토리얼 방 {} 전송 실패", lobby.code, e);
+                        }
+                        continue;
+                    }
                     advanceMarket(lobby);
                     try {
                         announceLimit(lobby);
@@ -1073,6 +1117,54 @@ public class LobbySocket extends TextWebSocketHandler {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    private void advanceTutorial(Lobby lobby) throws IOException {
+        lobby.tick++;
+        var tutorial = lobby.tutorial;
+        if (lobby.tick >= lobby.sessionTicks) {
+            close(lobby, "연습 시간이 끝났습니다. 튜토리얼을 다시 시작할 수 있어요.");
+            return;
+        }
+        String kind = null;
+        long elapsed = lobby.tick - tutorial.resumedAt;
+        if (!tutorial.eventReady && elapsed >= 3) {
+            kind = switch (tutorial.step) {
+                case RUMOR -> "rumor";
+                case NEWS -> "news";
+                default -> null;
+            };
+            tutorial.eventReady = kind != null;
+        }
+        lobby.market.advanceTutorial(lobby.tick, kind, tutorial.symbol);
+        broadcastMarket(lobby);
+    }
+
+    private void tutorialCommand(Lobby lobby, UUID player, String command) throws IOException {
+        var tutorial = lobby.tutorial;
+        if (command.equals("TUTORIAL CONTINUE " + tutorial.step) && tutorial.paused
+                && tutorial.step != Tutorial.Step.DONE) {
+            tutorial.resume(lobby.tick);
+            var seat = lobby.patrol.seats.get(player);
+            lobby.desks.get(player).observeView(seat.view == Patrol.View.WORK, System.nanoTime());
+            if (tutorial.step == Tutorial.Step.BOSS) lobby.patrol.practiceApproach(seat);
+            broadcastMarket(lobby);
+            return;
+        }
+        if (tutorial.paused || !command.equals("TUTORIAL ACTION " + tutorial.step)) return;
+        boolean ready = switch (tutorial.step) {
+            case SELECT_STOCK, HOLDINGS, LOOK, TRADES -> true;
+            case RUMOR, NEWS -> tutorial.eventReady;
+            default -> false;
+        };
+        if (ready) nextTutorialStep(lobby, player);
+    }
+
+    private void nextTutorialStep(Lobby lobby, UUID player) throws IOException {
+        if (lobby.tutorial.step == Tutorial.Step.WORK_AGAIN) lobby.patrol.walking = false;
+        lobby.tutorial.next();
+        lobby.desks.get(player).observeView(false, System.nanoTime());
+        broadcastMarket(lobby);
     }
 
     private void advanceMarket(Lobby lobby) {
@@ -1329,6 +1421,7 @@ public class LobbySocket extends TextWebSocketHandler {
             var posts = community == null ? List.of() : community.postsAfter(lobby.postsSent.getOrDefault(entry.getKey(), 0));
             if (community != null) lobby.postsSent.put(entry.getKey(), community.lastNumber());
             send(entry.getValue(), Map.ofEntries(Map.entry("type", "market"),
+                    Map.entry("tutorial", lobby.tutorial == null ? Map.of() : lobby.tutorial.snapshot()),
                     Map.entry("portfolio", wallet.portfolio(market::pool)),
                     Map.entry("prices", prices), Map.entry("pools", pools),
                     Map.entry("holdings", wallet.holdings()), Map.entry("headline", latest.headline()),
@@ -1379,10 +1472,15 @@ public class LobbySocket extends TextWebSocketHandler {
     }
 
     private Lobby create(WebSocketSession session, boolean solo, long seconds) throws IOException {
+        return create(session, solo, seconds, null);
+    }
+
+    private Lobby create(WebSocketSession session, boolean solo, long seconds, Tutorial tutorial) throws IOException {
         var host = UUID.randomUUID();
         while (true) {
             var code = Integer.toString(100_000 + random.nextInt(900_000));
             var lobby = new Lobby(code, host, newMarket(seconds, solo), seconds, solo);
+            lobby.tutorial = tutorial;
             lobby.lock.lock();
             try {
                 if (rooms.putIfAbsent(code, lobby) != null) continue;
@@ -1460,7 +1558,8 @@ public class LobbySocket extends TextWebSocketHandler {
             } else {
                 var seat = lobby.patrol.seats.get(player);
                 seat.present = true;
-                lobby.desks.get(player).observeView(seat.view == Patrol.View.WORK, System.nanoTime());
+                lobby.desks.get(player).observeView(seat.view == Patrol.View.WORK
+                        && (lobby.tutorial == null || !lobby.tutorial.paused), System.nanoTime());
                 broadcastMarket(lobby);
             }
         } finally {
@@ -1822,7 +1921,7 @@ public class LobbySocket extends TextWebSocketHandler {
         lobby.offlineSince.remove(player);
         cancelAll(lobby, player);
         var leftDesk = lobby.desks.remove(player);
-        if (leftDesk != null && !lobby.finished) {
+        if (leftDesk != null && !lobby.finished && lobby.tutorial == null) {
             playtest.summary(lobby.logName(), lobby.labels.get(player), leftDesk.timings());
         }
         lobby.patrol.seats.remove(player);
@@ -1853,7 +1952,7 @@ public class LobbySocket extends TextWebSocketHandler {
     private void close(Lobby lobby, String reason) throws IOException {
         rooms.remove(lobby.code, lobby);
         if (lobby.marketClock != null) lobby.marketClock.interrupt();
-        if (!lobby.finished) {
+        if (!lobby.finished && lobby.tutorial == null) {
             lobby.desks.forEach((id, desk) -> playtest.summary(lobby.logName(), lobby.labels.get(id), desk.timings()));
         }
         for (var client : lobby.clients.values()) {
