@@ -127,7 +127,7 @@ class GameFlowTest {
         player.send("TUTORIAL CONTINUE RUMOR");
         var rumor = player.await("market", m -> m.path("tutorial").path("eventReady").asBoolean(), from);
         assertThat(rumor.path("newsKind").asText()).isEqualTo("rumor");
-        assertThat(rumor.path("headline").asText()).contains("신규 계약설");
+        assertThat(rumor.path("headline").asText()).contains("협상 결렬설");
         player.send("TUTORIAL ACTION RUMOR");
         tutorialMarket(player, from, "NEWS", true);
 
@@ -135,8 +135,8 @@ class GameFlowTest {
         player.send("TUTORIAL CONTINUE NEWS");
         var news = player.await("market", m -> m.path("tutorial").path("eventReady").asBoolean(), from);
         assertThat(news.path("newsKind").asText()).isEqualTo("news");
-        assertThat(news.path("headline").asText()).contains("협상 결렬");
-        assertThat(news.path("prices").path(symbol).asLong()).isLessThan(rumor.path("prices").path(symbol).asLong());
+        assertThat(news.path("headline").asText()).contains("신규 계약 체결");
+        assertThat(news.path("prices").path(symbol).asLong()).isGreaterThan(rumor.path("prices").path(symbol).asLong());
         player.send("TUTORIAL ACTION NEWS");
         tutorialMarket(player, from, "BOSS", true);
 
@@ -156,6 +156,9 @@ class GameFlowTest {
         playTutorialStep(player, "REOPEN_MARKET", "SWITCH", "SELL");
         var sold = playTutorialStep(player, "SELL", "SELL " + symbol + " 1", "TRADES");
         assertThat(sold.path("holdings").path(symbol).asInt()).isZero();
+        long paid = bought.path("portfolio").path("positions").path(symbol).path("costWon").asLong();
+        assertThat(paid).isPositive();
+        assertThat(sold.path("portfolio").path("realizedWon").asLong()).isGreaterThanOrEqualTo(Math.max(1, paid / 20));
         playTutorialStep(player, "TRADES", "TUTORIAL ACTION TRADES", "DONE");
         player.request("LEAVE", "closed");
         assertThat(player.received).noneMatch(m -> m.path("type").asText().equals("result"));
