@@ -8,6 +8,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class WorkDesk {
     private final PlayerWallet wallet;
     private final long rewardWon;
+    private final boolean practice;
     private Task current;
     /** 지금 업무의 정답과 틀렸을 때 안내. 화면에는 보내지 않는다. */
     private String currentAnswer;
@@ -24,11 +25,16 @@ public final class WorkDesk {
     private final java.util.ArrayDeque<Integer> mailDeck = new java.util.ArrayDeque<>();
 
     public WorkDesk(long startingCashWon, long rewardWon, int feeBps, long nowNanos) {
+        this(startingCashWon, rewardWon, feeBps, nowNanos, false);
+    }
+
+    public WorkDesk(long startingCashWon, long rewardWon, int feeBps, long nowNanos, boolean practice) {
         if (rewardWon <= 0) {
             throw new IllegalArgumentException("업무 수당은 양수여야 합니다.");
         }
         this.wallet = new PlayerWallet(startingCashWon, feeBps);
         this.rewardWon = rewardWon;
+        this.practice = practice;
         this.current = nextTask(1);
         this.taskStartedNanos = nowNanos;
         this.lastObservedNanos = nowNanos;
@@ -94,7 +100,8 @@ public final class WorkDesk {
     }
 
     private Task nextTask(long number) {
-        var made = TaskFactory.make(ThreadLocalRandom.current(), mailDeck);
+        var random = ThreadLocalRandom.current();
+        var made = practice ? TaskFactory.sheet(random) : TaskFactory.make(random, mailDeck);
         currentAnswer = made.answer();
         currentHint = made.hint();
         return new Task(number, made.kind(), made.title(), made.data());
