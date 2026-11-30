@@ -101,6 +101,7 @@ public class LobbySocket extends TextWebSocketHandler {
     private final game.officestock.market.TwistCatalog twists;
     /** 한 판에 상장하는 일반 종목 수. 0이면 전부. */
     private final int stocksPerGame;
+    private static final int MAX_DERIVED_STOCKS_PER_GAME = 4;
     /** 풀 깊이 배수(stocks.json의 풀 주식 수에 곱한다). 클수록 내 주문에 가격이 덜 밀린다. */
     private final int marketDepth;
     /** 음성 연결에 쓸 STUN·TURN 서버 목록(브라우저 RTCPeerConnection의 iceServers 그대로). */
@@ -1986,7 +1987,7 @@ public class LobbySocket extends TextWebSocketHandler {
     /** 판마다 상장 종목을 새로 뽑고, 뉴스 덱도 그 종목에 맞춘다. */
     private Market newMarket(long seconds, boolean solo) {
         var random = new SplittableRandom();
-        var picked = catalog.pick(stocksPerGame, random);
+        var picked = catalog.pick(stocksPerGame, random).limitDerived(MAX_DERIVED_STOCKS_PER_GAME, random);
         var listed = picked.deepened(marketDepth);
         var market = new Market(listed, picked == catalog ? news : news.restrictTo(picked), random, seconds, solo);
         market.attachCommunity(new game.officestock.market.Community(communityDeck, listed, random));
