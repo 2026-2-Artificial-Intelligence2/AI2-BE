@@ -359,6 +359,58 @@
       ]
     },
     {
+      "id": "GSTRAVEL",
+      "name": "GS여행",
+      "sector": "여행",
+      "startPriceWon": 19000,
+      "poolShares": 5263,
+      "volatilityPerSecond": 0.013,
+      "story": [
+        {"candles": 60, "changePercent": 5, "volatility": 0.006, "note": "연휴 예약 몰리며 상승"},
+        {"candles": 60, "changePercent": -3, "volatility": 0.006, "note": "환율 부담에 숨 고르기"},
+        {"candles": 60, "changePercent": 2, "volatility": 0.005, "note": "일본 노선 증편 기대"}
+      ]
+    },
+    {
+      "id": "HRLOGI",
+      "name": "하림물류",
+      "sector": "물류",
+      "startPriceWon": 14000,
+      "poolShares": 7143,
+      "volatilityPerSecond": 0.011,
+      "story": [
+        {"candles": 70, "changePercent": -4, "volatility": 0.005, "note": "택배비 인하 경쟁 우려"},
+        {"candles": 50, "changePercent": 3, "volatility": 0.005, "note": "새벽배송 물량 회복"},
+        {"candles": 60, "changePercent": 2, "volatility": 0.004, "note": "물류센터 증설 발표"}
+      ]
+    },
+    {
+      "id": "ORAI",
+      "name": "오리온AI",
+      "sector": "AI",
+      "startPriceWon": 58000,
+      "poolShares": 1724,
+      "volatilityPerSecond": 0.018,
+      "story": [
+        {"candles": 60, "changePercent": 9, "volatility": 0.008, "note": "AI 비서 출시 기대에 급등"},
+        {"candles": 60, "changePercent": -6, "volatility": 0.009, "note": "고평가 논란에 급락"},
+        {"candles": 60, "changePercent": 3, "volatility": 0.007, "note": "개발자 행사 앞두고 반등"}
+      ]
+    },
+    {
+      "id": "DHTOON",
+      "name": "대한웹툰",
+      "sector": "웹툰",
+      "startPriceWon": 17000,
+      "poolShares": 5882,
+      "volatilityPerSecond": 0.016,
+      "story": [
+        {"candles": 60, "changePercent": 4, "volatility": 0.007, "note": "인기작 드라마화 소식"},
+        {"candles": 60, "changePercent": -5, "volatility": 0.008, "note": "작가 이탈 소문에 하락"},
+        {"candles": 60, "changePercent": 2, "volatility": 0.006, "note": "해외 앱 순위 반등"}
+      ]
+    },
+    {
       "id": "MOON3X",
       "name": "달나라로봇 3X",
       "startPriceWon": 10000,
@@ -374,6 +426,51 @@
       "poolShares": 20000,
       "volatilityPerSecond": 0,
       "underlying": "OURS",
+      "leverage": -1
+    },
+    {
+      "id": "CHIP2X",
+      "name": "반짝반도체 2X",
+      "startPriceWon": 10000,
+      "poolShares": 10000,
+      "volatilityPerSecond": 0,
+      "underlying": "CHIP",
+      "leverage": 2
+    },
+    {
+      "id": "BGBATT2X",
+      "name": "빙그레배터리 2X",
+      "startPriceWon": 10000,
+      "poolShares": 10000,
+      "volatilityPerSecond": 0,
+      "underlying": "BGBATT",
+      "leverage": 2
+    },
+    {
+      "id": "ORAI2X",
+      "name": "오리온AI 2X",
+      "startPriceWon": 10000,
+      "poolShares": 10000,
+      "volatilityPerSecond": 0,
+      "underlying": "ORAI",
+      "leverage": 2
+    },
+    {
+      "id": "SKYINV",
+      "name": "하늘항공 인버스",
+      "startPriceWon": 5000,
+      "poolShares": 20000,
+      "volatilityPerSecond": 0,
+      "underlying": "SKY",
+      "leverage": -1
+    },
+    {
+      "id": "BANKINV",
+      "name": "든든은행 인버스",
+      "startPriceWon": 5000,
+      "poolShares": 20000,
+      "volatilityPerSecond": 0,
+      "underlying": "BANK",
       "leverage": -1
     }
   ]
