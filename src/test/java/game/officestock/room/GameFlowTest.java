@@ -257,15 +257,15 @@ class GameFlowTest {
         before = member.received.size();
         member.send("START");
         var catalog = member.await("catalog", m -> true, before);
-        member.await("market", m -> true, before);
+        var market = member.await("market", m -> true, before);
         var symbol = catalog.path("stocks").get(0).path("id").asText();
         assertThat(catalog.path("stocks").get(0).path("sector").asText()).isNotBlank();
-        assertThat(catalog.has("loan")).isFalse();
+        assertThat(market.path("recoveryLoanAvailableWon").asLong(-1)).isZero();
         assertThat(catalog.path("margin").path("leverages")).extracting(JsonNode::asInt).containsExactly(2, 3);
 
         member.request("SWITCH", "view");
         long cashBefore = member.await("work", m -> true, before).path("desk").path("balance").path("cashWon").asLong();
-        assertThat(member.request("LOAN 10000000", "error").path("message").asText()).contains("종료");
+        assertThat(member.request("LOAN 5000000", "error").path("message").asText()).contains("조건을 충족");
         assertThat(member.request("BUY " + symbol + " 3 x5", "error").path("message").asText()).contains("[2, 3]");
         int from = member.received.size();
         var fill = member.request("BUY " + symbol + " 3 x2", "fill");

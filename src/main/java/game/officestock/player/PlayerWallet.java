@@ -218,9 +218,9 @@ public final class PlayerWallet {
         workIncomeWon = Math.addExact(workIncomeWon, bonusWon);
     }
 
-    /** 비상 대출: 현금을 받고, 퇴근 정산에서 원리금을 뺀다. 자격(순자산 기준)은 호출하는 쪽이 확인한다. */
+    /** 대출 현금을 받고, 퇴근에 갚을 금액을 저장한다. 신청 자격은 호출하는 쪽이 확인한다. */
     public void takeLoan(long amountWon, long repayWon) {
-        if (loanRepayWon > 0) throw new IllegalStateException("비상 대출은 한 판에 한 번만 받을 수 있습니다.");
+        if (loanRepayWon > 0) throw new IllegalStateException("재기 대출은 한 판에 한 번만 받을 수 있습니다.");
         if (amountWon <= 0 || repayWon < amountWon) throw new IllegalArgumentException("대출 조건을 확인하세요.");
         cashWon = Math.addExact(cashWon, amountWon);
         loanRepayWon = repayWon;
