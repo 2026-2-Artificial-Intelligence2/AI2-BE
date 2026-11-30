@@ -2,6 +2,7 @@ package game.officestock.room;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import game.officestock.announcement.AnnouncementService;
 import game.officestock.market.Market;
 import game.officestock.market.NewsCatalog;
 import game.officestock.market.PriceChart;
@@ -107,6 +108,7 @@ public class LobbySocket extends TextWebSocketHandler {
     private final com.fasterxml.jackson.databind.JsonNode voiceIceServers;
     private final ProfileService profiles;
     private final ResultService results;
+    private final AnnouncementService announcements;
     /** 판마다 플레이어 기록(관리자 페이지용). 없으면(일부 테스트) 남기지 않는다. */
     private PlayRecordService playRecords;
     private final BossBrain bossBrain;
@@ -115,7 +117,7 @@ public class LobbySocket extends TextWebSocketHandler {
 
     public LobbySocket(ObjectMapper json, PlaytestLog playtest, StockCatalog catalog, NewsCatalog news,
             game.officestock.market.CommunityDeck communityDeck, game.officestock.market.TwistCatalog twists,
-            ProfileService profiles, ResultService results, BossBrain bossBrain,
+            ProfileService profiles, ResultService results, BossBrain bossBrain, AnnouncementService announcements,
             @Value("${game.starting-cash-won}") long startingCashWon,
             @Value("${game.work-reward-won}") long workRewardWon,
             @Value("${game.session-seconds}") long sessionSeconds,
@@ -140,6 +142,7 @@ public class LobbySocket extends TextWebSocketHandler {
         this.startingCashWon = startingCashWon;
         this.workRewardWon = workRewardWon;
         this.json = json;
+        this.announcements = announcements;
         this.playtest = playtest;
         this.catalog = catalog;
         this.communityDeck = communityDeck;
@@ -459,6 +462,10 @@ public class LobbySocket extends TextWebSocketHandler {
                 || command.equals("LOGOUT") || command.startsWith("GUEST ") || command.startsWith("RESET ")) {
             if (member != null) throw new IllegalStateException("방에서 나온 뒤에 로그인·로그아웃할 수 있습니다.");
             accountCommand(session, command);
+            return;
+        }
+        if (command.equals("ANNOUNCEMENTS")) {
+            send(session, Map.of("type", "announcements", "items", announcements.list()));
             return;
         }
         if (command.equals("LEADERBOARD")) {

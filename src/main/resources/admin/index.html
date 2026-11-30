@@ -54,7 +54,7 @@
   .tag.ERROR { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
   .tag.WARN { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
   .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
-  input, select, button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
+  input, select, textarea, button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
                           border-radius: 8px; padding: 6px 10px; }
   button { cursor: pointer; } button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   button:disabled { opacity: .5; cursor: default; }
@@ -71,6 +71,11 @@
                  background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
   .maintenance.off { border-color: var(--line); background: var(--panel); }
   .maintenance p { margin: 0; flex: 1 1 240px; min-width: 0; }
+  .announcement-form { display: grid; gap: 10px; max-width: 640px; }
+  .announcement-form label { display: grid; gap: 4px; }
+  .announcement-form textarea { resize: vertical; }
+  .announcement-row { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+                      padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
   .tagnum { color: var(--sub); font-weight: 500; }
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   @media (max-width: 860px) { .two { grid-template-columns: minmax(0, 1fr); } main { padding: 14px; } }
@@ -101,6 +106,23 @@
     <p id="maintenance-text"></p>
     <input id="maintenance-message" type="text" maxlength="200" placeholder="공지 문구(비우면 기본 문구)" aria-label="점검 공지 문구" style="flex:1 1 220px;min-width:0">
     <button id="maintenance-toggle"></button>
+  </section>
+
+  <section aria-labelledby="announcements-title">
+    <h2 id="announcements-title">공지 관리</h2>
+    <form id="announcement-form" class="announcement-form">
+      <label>분류
+        <select id="announcement-category"><option>업데이트</option><option>점검</option></select>
+      </label>
+      <label>제목 <input id="announcement-title" required maxlength="100"></label>
+      <label>본문 <textarea id="announcement-body" required maxlength="4000" rows="5"></textarea></label>
+      <div class="toolbar">
+        <button id="announcement-save" class="primary" type="submit">게시</button>
+        <button id="announcement-cancel" type="button" hidden>수정 취소</button>
+        <span id="announcement-status" role="status" aria-live="polite"></span>
+      </div>
+    </form>
+    <div id="announcement-list"></div>
   </section>
 
   <section>
@@ -189,15 +211,75 @@ const signed = n => td(pct(n), n > 0 ? 'up' : n < 0 ? 'down' : '');
 const nameTag = (name, tag) => el('td', { class: 'left' }, name, tag ? el('span', { class: 'tagnum' }, '#' + tag) : '');
 let deviceFilter = null;   // { device, label }: 플레이어 줄을 눌러 그 기기만 볼 때
 
-async function api(path) {
-  const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
-  if (res.status === 401 || res.status === 404 || res.status === 429) {
-    const body = await res.json().catch(() => ({}));
+async function api(path, options = {}) {
+  const headers = { ...options.headers, Authorization: 'Bearer ' + token };
+  const res = await fetch(path, { ...options, headers, cache: 'no-store' });
+  if (res.ok) return res;
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 401 || res.status === 429 || (res.status === 404 && !body.message)) {
     throw Object.assign(new Error(res.status === 404 ? '서버에 ADMIN_TOKEN이 설정돼 있지 않아요.' : body.message || '들어갈 수 없어요.'), { auth: true });
   }
-  if (!res.ok) throw new Error('서버 응답 ' + res.status);
-  return res;
+  throw new Error(body.message || '서버 응답 ' + res.status);
 }
+
+const announcementsPath = '/admin/api/announcements';
+let announcements = [];
+let editingAnnouncement = null;
+let savingAnnouncement = false;
+
+function editAnnouncement(item) {
+  if (savingAnnouncement) return;
+  editingAnnouncement = item?.id ?? null;
+  $('announcement-category').value = item?.category ?? '업데이트';
+  $('announcement-title').value = item?.title ?? '';
+  $('announcement-body').value = item?.body ?? '';
+  $('announcement-save').textContent = item ? '수정 저장' : '게시';
+  $('announcement-cancel').hidden = !item;
+  $('announcement-status').textContent = '';
+  $('announcement-title').focus();
+}
+
+function renderAnnouncements() {
+  $('announcement-list').replaceChildren(...announcements.map(item => el('div', {class: 'announcement-row'},
+    el('span', {}, el('span', {class: 'muted'}, item.releasedOn + ' · ' + item.category + ' · '), item.title),
+    el('button', {type: 'button', onclick: () => editAnnouncement(item)}, '수정')
+  )));
+}
+
+async function loadAnnouncements() {
+  announcements = await (await api(announcementsPath)).json();
+  renderAnnouncements();
+}
+
+$('announcement-cancel').onclick = () => editAnnouncement(null);
+$('announcement-form').onsubmit = async event => {
+  event.preventDefault();
+  if (savingAnnouncement) return;
+  const id = editingAnnouncement;
+  const draft = {
+    category: $('announcement-category').value,
+    title: $('announcement-title').value,
+    body: $('announcement-body').value
+  };
+  savingAnnouncement = $('announcement-save').disabled = true;
+  $('announcement-status').textContent = '저장 중…';
+  try {
+    const saved = await (await api(id === null ? announcementsPath : announcementsPath + '/' + id, {
+      method: id === null ? 'POST' : 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(draft)
+    })).json();
+    if (id === null) announcements.unshift(saved);
+    else announcements = announcements.map(item => item.id === id ? saved : item);
+    renderAnnouncements();
+    savingAnnouncement = false;
+    editAnnouncement(null);
+    $('announcement-status').textContent = id === null ? '게시했습니다.' : '수정했습니다.';
+  } catch (error) {
+    if (error.auth) return showLogin(error.message);
+    $('announcement-status').textContent = error.message;
+  } finally {
+    savingAnnouncement = $('announcement-save').disabled = false;
+  }
+};
 
 function card(label, value, detail, ratio) {
   const node = el('div', { class: 'card' }, el('div', { class: 'label' }, label), el('div', { class: 'value' }, value));
@@ -322,7 +404,9 @@ async function start() {
   }
   sessionStorage.setItem(KEY, token);
   $('login').hidden = true; $('app').hidden = false; $('logout').hidden = false;
-  await Promise.all([loadPlayers(), loadRecords(true)]);
+  await Promise.all([loadPlayers(), loadRecords(true), loadAnnouncements().catch(error => {
+    $('announcement-status').textContent = error.message;
+  })]);
   clearInterval(statusTimer);
   statusTimer = setInterval(() => loadStatus().catch(e => e.auth ? showLogin(e.message) : ($('updated').textContent = '갱신 실패: ' + e.message)), 10000);
 }

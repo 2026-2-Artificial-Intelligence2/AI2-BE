@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -16,9 +17,15 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +39,8 @@ class AdminApiTest {
     TestRestTemplate http;
     @Autowired
     PlayRecordService records;
+    @LocalServerPort
+    int port;
 
     private ResponseEntity<String> get(String path, String token) {
         var headers = new HttpHeaders();
@@ -52,10 +61,61 @@ class AdminApiTest {
     }
 
     private ResponseEntity<String> post(String path, String json, String token) {
+        return write(HttpMethod.POST, path, json, token);
+    }
+
+    private ResponseEntity<String> write(HttpMethod method, String path, String json, String token) {
         var headers = new HttpHeaders();
         if (token != null) headers.setBearerAuth(token);
         headers.setContentType(MediaType.APPLICATION_JSON);
-        return http.exchange(path, HttpMethod.POST, new HttpEntity<>(json, headers), String.class);
+        return http.exchange(path, method, new HttpEntity<>(json, headers), String.class);
+    }
+
+    @Test
+    void 관리자만_공지를_게시하고_수정하며_익명_연결에서도_새_글을_조회한다() throws Exception {
+        String path = "/admin/api/announcements";
+        String token = "test-admin-token";
+        String draft = """
+                {"category":"점검","title":"서버 점검 안내","body":"점검 일정을 알려드립니다."}
+                """;
+        assertThat(get(path, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(post(path, draft, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(post(path, "{\"category\":\"다른 분류\",\"title\":\"안내\",\"body\":\"본문\"}", token).getStatusCode())
+                .isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(get(path, token).getBody()).contains("거래 규칙 변경", "2026-12-01");
+
+        var messages = new LinkedBlockingQueue<JsonNode>();
+        var handler = new TextWebSocketHandler() {
+            @Override
+            protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
+                messages.add(JSON.readTree(message.getPayload()));
+            }
+        };
+        try (var socket = new StandardWebSocketClient().execute(handler, "ws://localhost:" + port + "/ws/lobby")
+                .get(5, TimeUnit.SECONDS)) {
+            assertThat(messages.poll(5, TimeUnit.SECONDS).path("type").asText()).isEqualTo("hello");
+
+            var published = post(path, draft, token);
+            assertThat(published.getStatusCode()).isEqualTo(HttpStatus.OK);
+            var saved = JSON.readTree(published.getBody());
+            String editPath = path + "/" + saved.path("id").asLong();
+            assertThat(write(HttpMethod.PUT, editPath, draft, null).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+            socket.sendMessage(new TextMessage("ANNOUNCEMENTS"));
+            var firstLoad = messages.poll(5, TimeUnit.SECONDS);
+            assertThat(firstLoad.path("type").asText()).isEqualTo("announcements");
+            assertThat(firstLoad.path("items").get(0)).isEqualTo(saved);
+
+            var edited = write(HttpMethod.PUT, editPath, draft.replace("일정", "변경 일정"), token);
+            assertThat(edited.getStatusCode()).isEqualTo(HttpStatus.OK);
+            var revised = JSON.readTree(edited.getBody());
+            assertThat(revised.path("id")).isEqualTo(saved.path("id"));
+            assertThat(revised.path("releasedOn")).isEqualTo(saved.path("releasedOn"));
+            assertThat(revised.path("body").asText()).contains("변경 일정");
+
+            socket.sendMessage(new TextMessage("ANNOUNCEMENTS"));
+            assertThat(messages.poll(5, TimeUnit.SECONDS).path("items").get(0)).isEqualTo(revised);
+        }
     }
 
     @Test

@@ -1,5 +1,6 @@
 package game.officestock.admin;
 
+import game.officestock.announcement.AnnouncementService;
 import game.officestock.profile.PlayRecordService;
 import game.officestock.room.LobbySocket;
 import org.springframework.beans.factory.annotation.Value;
@@ -10,7 +11,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -42,14 +45,16 @@ class AdminController {
     private final LobbySocket lobbies;
     private final PlayRecordService records;
     private final RecentLogs logs;
+    private final AnnouncementService announcements;
     private final Map<String, long[]> failures = new ConcurrentHashMap<>();
 
     AdminController(@Value("${game.admin-token:}") String token, LobbySocket lobbies, PlayRecordService records,
-                    RecentLogs logs) {
+                    RecentLogs logs, AnnouncementService announcements) {
         this.token = token == null || token.isBlank() ? null : token.strip().getBytes(StandardCharsets.UTF_8);
         this.lobbies = lobbies;
         this.records = records;
         this.logs = logs;
+        this.announcements = announcements;
     }
 
     @GetMapping("/health")
@@ -128,6 +133,42 @@ class AdminController {
         var denied = check(auth, forwarded);
         if (denied != null) return denied;
         return noStore(records.players(player, limit));
+    }
+
+    @GetMapping("/admin/api/announcements")
+    ResponseEntity<?> announcements(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+                                    @RequestHeader(value = "X-Forwarded-For", required = false) String forwarded) {
+        var denied = check(auth, forwarded);
+        return denied != null ? denied : noStore(announcements.list());
+    }
+
+    @PostMapping("/admin/api/announcements")
+    ResponseEntity<?> publishAnnouncement(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+                                          @RequestHeader(value = "X-Forwarded-For", required = false) String forwarded,
+                                          @RequestBody AnnouncementService.Draft draft) {
+        var denied = check(auth, forwarded);
+        if (denied != null) return denied;
+        try {
+            return noStore(announcements.publish(draft));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
+    }
+
+    @PutMapping("/admin/api/announcements/{id}")
+    ResponseEntity<?> updateAnnouncement(@PathVariable("id") long id,
+                                         @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+                                         @RequestHeader(value = "X-Forwarded-For", required = false) String forwarded,
+                                         @RequestBody AnnouncementService.Draft draft) {
+        var denied = check(auth, forwarded);
+        if (denied != null) return denied;
+        try {
+            var updated = announcements.update(id, draft);
+            if (updated.isPresent()) return noStore(updated.get());
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("message", "수정할 공지를 찾을 수 없어요."));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
+        }
     }
 
     @GetMapping("/admin/api/records.csv")
