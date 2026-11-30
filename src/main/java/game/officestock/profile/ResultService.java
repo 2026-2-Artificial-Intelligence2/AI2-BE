@@ -103,8 +103,13 @@ public class ResultService {
         return new Shared(name, tag, rank);
     }
 
+    /** 기기 열쇠의 해시(원문은 저장하지 않는다). 열쇠 모양이 아니면 null. */
+    public static String deviceHash(String deviceKey) {
+        return deviceKey == null || !DEVICE_KEY.matcher(deviceKey).matches() ? null : sha256(deviceKey);
+    }
+
     /** 기기 열쇠 해시에서 네 자리 숫자 꼬리표. 같은 기기면 늘 같다. */
-    static String tagOf(String hash) {
+    public static String tagOf(String hash) {
         return "%04d".formatted(Long.parseLong(hash.substring(0, 8), 16) % 10_000);
     }
 

@@ -10,6 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -73,6 +75,10 @@ class AdminController {
         body.put("system", SystemStats.read());
         var rooms = lobbies.roomsView();
         body.put("rooms", rooms);
+        body.put("maintenance", lobbies.maintenance());
+        // 배포 스크립트가 기다리는 수: 진행 중인 판(튜토리얼 제외, 튜토리얼은 안내에서 멈춰 끝없이 이어질 수 있다).
+        body.put("playingRooms", rooms.stream().filter(r -> "playing".equals(r.get("state"))
+                && !"tutorial".equals(r.get("mode"))).count());
         body.put("playersOnline", rooms.stream().mapToInt(r -> (int) r.get("connected")).sum());
         var today = ZonedDateTime.now(KST).toLocalDate().atStartOfDay(KST).toInstant();
         body.put("recordsTotal", records.total());
@@ -88,11 +94,31 @@ class AdminController {
     @GetMapping("/admin/api/records")
     ResponseEntity<?> records(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
                               @RequestHeader(value = "X-Forwarded-For", required = false) String forwarded,
-                              @RequestParam(defaultValue = "") String player, @RequestParam(defaultValue = "") String mode,
+                              @RequestParam(defaultValue = "") String player, @RequestParam(defaultValue = "") String device,
+                              @RequestParam(defaultValue = "") String mode,
                               @RequestParam(defaultValue = "0") int offset, @RequestParam(defaultValue = "100") int limit) {
         var denied = check(auth, forwarded);
         if (denied != null) return denied;
-        return noStore(records.search(player, mode, offset, limit));
+        return noStore(records.search(player, device, mode, offset, limit));
+    }
+
+    /** 점검 대기 켜기·끄기. 본문 {"on": true, "message": "…"}(message는 비우면 기본 문구). 배포 스크립트가 부른다. */
+    @PostMapping("/admin/api/maintenance")
+    ResponseEntity<?> maintenance(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
+                                  @RequestHeader(value = "X-Forwarded-For", required = false) String forwarded,
+                                  @RequestBody Map<String, Object> body) {
+        var denied = check(auth, forwarded);
+        if (denied != null) return denied;
+        if (Boolean.TRUE.equals(body.get("on"))) {
+            var message = body.get("message") instanceof String text ? text : null;
+            if (message != null && message.length() > 200) message = message.substring(0, 200);
+            lobbies.startMaintenance(message);
+        } else {
+            lobbies.stopMaintenance();
+        }
+        var result = new LinkedHashMap<String, Object>();
+        result.put("maintenance", lobbies.maintenance());
+        return noStore(result);
     }
 
     @GetMapping("/admin/api/players")
@@ -107,15 +133,16 @@ class AdminController {
     @GetMapping("/admin/api/records.csv")
     ResponseEntity<?> csv(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String auth,
                           @RequestHeader(value = "X-Forwarded-For", required = false) String forwarded,
-                          @RequestParam(defaultValue = "") String player, @RequestParam(defaultValue = "") String mode) {
+                          @RequestParam(defaultValue = "") String player, @RequestParam(defaultValue = "") String device,
+                          @RequestParam(defaultValue = "") String mode) {
         var denied = check(auth, forwarded);
         if (denied != null) return denied;
-        var rows = records.search(player, mode, 0, PlayRecordService.MAX_LIMIT);
+        var rows = records.search(player, device, mode, 0, PlayRecordService.MAX_LIMIT);
         var out = new StringBuilder("﻿");   // 엑셀이 한글을 깨지 않게
-        out.append("끝난 시각,방,모드,근무 시간(초),인원,이름,순위,시작 자금,최종 자산,수익률(%),파산,업무 수당,업무 건수,오답,면담,매매,대출 상환\n");
+        out.append("끝난 시각,방,모드,근무 시간(초),인원,이름,꼬리표,순위,시작 자금,최종 자산,수익률(%),파산,업무 수당,업무 건수,오답,면담,매매,대출 상환\n");
         var time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(KST);
         for (var r : rows) out.append(csvLine(List.of(time.format(r.getFinishedAt()), r.getRoom(), r.getMode(),
-                r.getSessionSeconds(), r.getPlayerCount(), r.getPlayer(), r.getRank(), r.getStartingCashWon(),
+                r.getSessionSeconds(), r.getPlayerCount(), r.getPlayer(), r.getTag() == null ? "" : "#" + r.getTag(), r.getRank(), r.getStartingCashWon(),
                 r.getNetWorthWon(), String.format("%.2f", r.getReturnPercent()), r.isBankrupt(), r.getWorkIncomeWon(),
                 r.getCompletedTasks(), r.getWrongAnswers(), r.getMeetings(), r.getTrades(), r.getLoanWon())));
         var name = "play-records-" + DateTimeFormatter.ofPattern("yyyyMMdd-HHmm").withZone(KST).format(Instant.now()) + ".csv";

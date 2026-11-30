@@ -67,6 +67,11 @@
   .login form { display: flex; gap: 8px; } .login input { flex: 1; }
   .error { color: var(--bad); margin-top: 8px; min-height: 1.5em; }
   .empty { color: var(--sub); padding: 16px 0; text-align: center; }
+  .maintenance { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border-color: var(--warn);
+                 background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
+  .maintenance.off { border-color: var(--line); background: var(--panel); }
+  .maintenance p { margin: 0; flex: 1; min-width: 240px; }
+  .tagnum { color: var(--sub); font-weight: 500; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
   @media (max-width: 860px) { .two { grid-template-columns: 1fr; } main { padding: 14px; } }
 </style>
@@ -92,6 +97,12 @@
 </div>
 
 <main id="app" hidden>
+  <section class="maintenance off" id="maintenance-box">
+    <p id="maintenance-text"></p>
+    <input id="maintenance-message" type="text" maxlength="200" placeholder="공지 문구(비우면 기본 문구)" aria-label="점검 공지 문구" style="flex:1;min-width:220px">
+    <button id="maintenance-toggle"></button>
+  </section>
+
   <section>
     <h2>서버 상태 <span class="count" id="uptime"></span></h2>
     <div class="cards" id="cards"></div>
@@ -123,10 +134,10 @@
     <h2>플레이어 <span class="count" id="players-count"></span></h2>
     <div class="toolbar">
       <input id="player-search" type="search" placeholder="이름 검색" aria-label="플레이어 이름 검색">
-      <span class="muted">이름은 그 판의 닉네임이라 같은 이름이면 한 사람으로 묶여요. 줄을 누르면 그 사람의 판만 보여요.</span>
+      <span class="muted">같은 기기(이름#꼬리표)면 이름을 바꿔도 한 사람으로 묶어요. 기기 정보가 없는 예전 기록은 이름으로 묶어요. "이름#1234"·"#1234"로도 찾을 수 있고, 줄을 누르면 그 사람의 판만 보여요.</span>
     </div>
     <div class="scroll"><table>
-      <thead><tr><th>이름</th><th>판</th><th>혼자</th><th>평균 수익률</th><th>최고</th><th>최저</th><th>같이 1등</th><th>업무</th><th>오답률</th><th>업무 수당</th><th>면담</th><th>매매</th><th>파산</th><th>마지막</th></tr></thead>
+      <thead><tr><th>이름</th><th class="left">쓴 이름</th><th>판</th><th>혼자</th><th>평균 수익률</th><th>최고</th><th>최저</th><th>같이 1등</th><th>업무</th><th>오답률</th><th>업무 수당</th><th>면담</th><th>매매</th><th>파산</th><th>마지막</th></tr></thead>
       <tbody id="players"></tbody>
     </table></div>
   </section>
@@ -134,7 +145,8 @@
   <section>
     <h2>판 기록 <span class="count" id="list-count"></span></h2>
     <div class="toolbar">
-      <input id="record-search" type="search" placeholder="이름 검색" aria-label="판 기록 이름 검색">
+      <input id="record-search" type="search" placeholder="이름 또는 이름#1234" aria-label="판 기록 이름 검색">
+      <span class="tag" id="device-filter" hidden></span>
       <select id="record-mode" aria-label="모드">
         <option value="">모든 모드</option><option value="solo">혼자 하기</option><option value="multi">같이 하기</option>
       </select>
@@ -174,6 +186,8 @@ function el(tag, props = {}, ...children) {
 }
 const td = (text, cls) => el('td', cls ? { class: cls } : {}, text);
 const signed = n => td(pct(n), n > 0 ? 'up' : n < 0 ? 'down' : '');
+const nameTag = (name, tag) => el('td', { class: 'left' }, name, tag ? el('span', { class: 'tagnum' }, '#' + tag) : '');
+let deviceFilter = null;   // { device, label }: 플레이어 줄을 눌러 그 기기만 볼 때
 
 async function api(path) {
   const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
@@ -213,6 +227,14 @@ async function loadStatus() {
     card('경고 · 오류', s.warnings + ' · ' + s.errors, '서버를 켠 뒤'),
   );
   $('uptime').textContent = '켠 지 ' + duration(sys.uptimeSeconds);
+  const box = $('maintenance-box');
+  box.classList.toggle('off', !s.maintenance);
+  $('maintenance-text').textContent = s.maintenance
+    ? '점검 대기 중 · 새 방과 새 판을 막고 있어요. 진행 중인 판 ' + s.playingRooms + '개. 공지: ' + s.maintenance
+    : '점검 대기가 꺼져 있어요. 배포 스크립트(deploy.sh)가 켜고, 서버를 다시 켜면 저절로 꺼져요.';
+  $('maintenance-message').hidden = Boolean(s.maintenance);
+  $('maintenance-toggle').textContent = s.maintenance ? '점검 대기 끄기' : '점검 대기 켜기';
+  $('maintenance-toggle').dataset.on = s.maintenance ? '1' : '';
 
   $('rooms-count').textContent = s.rooms.length + '개';
   $('rooms').replaceChildren(...(s.rooms.length ? s.rooms.map(r => el('tr', {},
@@ -242,23 +264,29 @@ async function loadPlayers() {
   $('players').replaceChildren(...(rows.length ? rows.map(p => {
     const tries = p.tasks + p.wrongAnswers;
     const row = el('tr', { class: 'clickable', title: p.player + '의 판만 보기' },
-      td(p.player), td(p.games), td(p.soloGames), signed(p.averageReturn), signed(p.bestReturn), signed(p.worstReturn),
+      nameTag(p.player, p.tag), td(p.names && p.names !== p.player ? p.names : '', 'left muted'), td(p.games), td(p.soloGames), signed(p.averageReturn), signed(p.bestReturn), signed(p.worstReturn),
       td(p.wins), td(p.tasks), td(tries ? (p.wrongAnswers * 100 / tries).toFixed(1) + '%' : '—'), td(won(p.workIncome)),
       td(p.meetings), td(p.trades), td(p.bankruptcies), td(time(p.lastPlayed)));
-    row.onclick = () => { $('record-search').value = p.player; loadRecords(true);
+    row.onclick = () => {
+      if (p.device) { deviceFilter = { device: p.device, label: p.player + '#' + p.tag }; $('record-search').value = ''; }
+      else { deviceFilter = null; $('record-search').value = p.player; }
+      loadRecords(true);
       $('record-search').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
     return row;
-  }) : [el('tr', {}, el('td', { colspan: 14, class: 'empty' }, '아직 기록이 없어요'))]));
+  }) : [el('tr', {}, el('td', { colspan: 15, class: 'empty' }, '아직 기록이 없어요'))]));
 }
 
 async function loadRecords(reset) {
   if (reset) recordOffset = 0;
   const q = encodeURIComponent($('record-search').value.trim()), mode = $('record-mode').value;
+  const device = encodeURIComponent(deviceFilter?.device ?? '');
+  $('device-filter').hidden = !deviceFilter;
+  $('device-filter').textContent = deviceFilter ? deviceFilter.label + ' 기기만 · 검색하면 풀려요' : '';
   const limit = 100;
-  const rows = await (await api(`/admin/api/records?limit=${limit}&offset=${recordOffset}&mode=${mode}&player=${q}`)).json();
+  const rows = await (await api(`/admin/api/records?limit=${limit}&offset=${recordOffset}&mode=${mode}&player=${q}&device=${device}`)).json();
   const lines = rows.map(r => el('tr', {},
     td(time(r.finishedAt)), td(r.room), el('td', { class: 'left' }, el('span', { class: 'tag ' + r.mode }, modeName[r.mode] || r.mode)),
-    td(minutes(r.sessionSeconds)), td(r.player, 'left'), td(r.mode === 'multi' ? r.rank + '/' + r.playerCount : '—'),
+    td(minutes(r.sessionSeconds)), nameTag(r.player, r.tag), td(r.mode === 'multi' ? r.rank + '/' + r.playerCount : '—'),
     td(won(r.netWorthWon)), signed(r.returnPercent), td(r.completedTasks), td(r.wrongAnswers), td(won(r.workIncomeWon)),
     td(r.meetings), td(r.trades), td(r.loanWon ? won(r.loanWon) : '—')));
   if (reset) $('records').replaceChildren(...(lines.length ? lines : [el('tr', {}, el('td', { colspan: 14, class: 'empty' }, '기록이 없어요'))]));
@@ -270,7 +298,8 @@ async function loadRecords(reset) {
 
 async function downloadCsv() {
   const q = encodeURIComponent($('record-search').value.trim()), mode = $('record-mode').value;
-  const res = await api(`/admin/api/records.csv?mode=${mode}&player=${q}`);
+  const device = encodeURIComponent(deviceFilter?.device ?? '');
+  const res = await api(`/admin/api/records.csv?mode=${mode}&player=${q}&device=${device}`);
   const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'play-records.csv';
   const url = URL.createObjectURL(await res.blob());
   el('a', { href: url, download: name }).click();
@@ -303,7 +332,16 @@ const debounce = fn => () => { clearTimeout(searchTimer); searchTimer = setTimeo
 $('login-form').onsubmit = e => { e.preventDefault(); token = $('token').value.trim(); if (token) start(); };
 $('logout').onclick = () => { token = ''; sessionStorage.removeItem(KEY); showLogin(); };
 $('player-search').oninput = debounce(loadPlayers);
-$('record-search').oninput = debounce(() => loadRecords(true));
+$('record-search').oninput = debounce(() => { deviceFilter = null; loadRecords(true); });
+$('maintenance-toggle').onclick = async () => {
+  const on = !$('maintenance-toggle').dataset.on;
+  if (on && !confirm('점검 대기를 켜면 새 방과 새 판이 막히고 접속한 모두에게 공지가 가요. 켤까요?')) return;
+  const res = await fetch('/admin/api/maintenance', { method: 'POST', cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ on, message: $('maintenance-message').value.trim() || null }) });
+  if (!res.ok) return alert('바꾸지 못했어요: ' + res.status);
+  loadStatus();
+};
 $('record-mode').onchange = () => loadRecords(true);
 $('more').onclick = () => loadRecords(false);
 $('csv').onclick = () => downloadCsv().catch(e => alert(e.message));

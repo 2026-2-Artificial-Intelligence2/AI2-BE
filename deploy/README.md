@@ -146,6 +146,7 @@ docker compose exec db pg_dump -U officestock officestock > backup-$(date +%F).s
 - **메모리:** 게임 서버는 `JAVA_OPTS`(기본 `-Xmx320m …`)로 조절한다. 메모리가 넉넉한 서버면 `.env`에 `JAVA_OPTS=-Xmx1g`.
 - **로그:** `docker compose logs --tail 200 server`. 업무 시간 기록은 `playtest` 볼륨에 남는다.
 - **관리자 페이지:** `.env`에 `ADMIN_TOKEN`(예: `openssl rand -hex 32` 결과)을 넣고 `docker compose up -d server`로 다시 띄우면 https://주소/admin 에서 서버 메모리·CPU·스왑·디스크, 열린 방과 접속자, 최근 경고·오류, 판마다 플레이어 기록(검색·CSV)을 볼 수 있다. 토큰을 비우면 데이터가 막힌다. 추가 프로그램 없이 게임 서버가 답하므로 메모리를 거의 더 쓰지 않는다.
+- **배포 (판이 끊기지 않게):** `./deploy.sh`는 새 이미지를 미리 받고, 점검 대기를 켜서(새 방·새 판을 막고 접속한 모두에게 공지) 진행 중인 판이 모두 퇴근할 때까지 기다린 뒤 바꾼다. 최대 65분 기다리고(`MAX_WAIT_MINUTES`로 바꿈), 넘으면 점검 대기를 풀고 그만둔다. 화면만 바뀐 배포는 `./deploy.sh --web-only`(판이 끊기지 않는다), 급하면 `./deploy.sh --now`. `.env`의 `ADMIN_TOKEN`이 필요하다. 관리자 페이지에서도 점검 대기를 켜고 끌 수 있다.
 - **가동 감시:** https://주소/health 는 누구나 부를 수 있고 `ok`를 돌려준다. UptimeRobot 같은 무료 감시 서비스에 이 주소를 5분 간격으로 넣어 두면 서버가 꺼졌을 때 메일이 온다.
 - **로그 크기:** 서비스마다 10MB × 3개까지만 남긴다(`compose.yml`의 `x-logging`). 판 결과는 로그가 아니라 DB(`play_record`)에 남으므로 서버를 다시 띄워도 사라지지 않는다.
 - **내 컴퓨터에서 시험:** 두 저장소를 나란히 받고 `.env`에 `SITE_ADDRESS=:80`, `HTTP_PORT=8088`을 넣은 뒤 `docker compose up -d --build` → http://localhost:8088

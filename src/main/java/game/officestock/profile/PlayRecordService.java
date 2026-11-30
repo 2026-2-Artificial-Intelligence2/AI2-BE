@@ -22,17 +22,34 @@ public class PlayRecordService {
         records.saveAll(played);
     }
 
-    /** @param player 이름에 든 글자(빈 문자열이면 모두) @param mode "solo"·"multi"·"" */
+    /**
+     * @param player "이름", "이름#1234", "#1234" 꼴(빈 문자열이면 모두) @param device 기기 해시(빈 문자열이면 모두)
+     * @param mode "solo"·"multi"·""
+     */
     @Transactional(readOnly = true)
-    public List<PlayRecord> search(String player, String mode, int offset, int limit) {
+    public List<PlayRecord> search(String player, String device, String mode, int offset, int limit) {
         int size = Math.clamp(limit, 1, MAX_LIMIT);
         int page = Math.max(0, offset) / size;
-        return records.search(clean(player), clean(mode), PageRequest.of(page, size));
+        var query = Query.of(player);
+        return records.search(query.name(), query.tag(), clean(device), clean(mode), PageRequest.of(page, size));
     }
 
     @Transactional(readOnly = true)
     public List<PlayRecordRepository.PlayerRow> players(String player, int limit) {
-        return records.players(clean(player), Math.clamp(limit, 1, MAX_LIMIT));
+        var query = Query.of(player);
+        return records.players(query.name(), query.tag(), Math.clamp(limit, 1, MAX_LIMIT));
+    }
+
+    /** 검색어를 이름과 꼬리표로 나눈다: "김#1234" → (김, 1234), "#1234" → ("", 1234). */
+    record Query(String name, String tag) {
+        static Query of(String text) {
+            var t = clean(text);
+            int hash = t.lastIndexOf('#');
+            if (hash < 0) return new Query(t, "");
+            var tag = t.substring(hash + 1).strip();
+            if (!tag.matches("\\d{1,4}")) return new Query(t, "");
+            return new Query(t.substring(0, hash).strip(), "%04d".formatted(Integer.parseInt(tag)));
+        }
     }
 
     @Transactional(readOnly = true)

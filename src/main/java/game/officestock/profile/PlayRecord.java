@@ -37,6 +37,8 @@ public class PlayRecord {
     private int meetings;
     private int trades;
     private long loanWon;
+    private String deviceHash;
+    private String tag;
 
     protected PlayRecord() {}
 
@@ -66,6 +68,13 @@ public class PlayRecord {
         this.loanWon = loanWon;
     }
 
+    /** 기기 열쇠 해시를 붙인다(꼬리표는 해시에서 나온다). null이면 이름만 남는다. */
+    public PlayRecord withDevice(String deviceHash) {
+        this.deviceHash = deviceHash;
+        this.tag = deviceHash == null ? null : ResultService.tagOf(deviceHash);
+        return this;
+    }
+
     public Long getId() { return id; }
     public Instant getFinishedAt() { return finishedAt; }
     public String getRoom() { return room; }
@@ -84,4 +93,6 @@ public class PlayRecord {
     public int getMeetings() { return meetings; }
     public int getTrades() { return trades; }
     public long getLoanWon() { return loanWon; }
+    public String getDeviceHash() { return deviceHash; }
+    public String getTag() { return tag; }
 }
