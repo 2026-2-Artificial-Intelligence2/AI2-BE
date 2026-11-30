@@ -29,25 +29,22 @@ final class Boss {
 
     /** 기분. 부장님 손익(%)으로 정한다. 낮을수록 엄격하다. */
     enum Mood {
-        FURIOUS(0.5, 70, 0.4, false),
-        ANNOYED(0.75, 85, 0, false),
-        NORMAL(1, Patrol.SUSPICION_MAX, 0, false),
-        PLEASED(1.3, Patrol.SUSPICION_MAX, 0, false),
-        ELATED(1.6, Patrol.SUSPICION_MAX, 0, true);
+        FURIOUS(0.5, 60, false),
+        ANNOYED(0.75, 85, false),
+        NORMAL(1, Patrol.SUSPICION_MAX, false),
+        PLEASED(1.3, Patrol.SUSPICION_MAX, false),
+        ELATED(1.6, Patrol.SUSPICION_MAX, true);
 
         /** 순찰 사이 쉬는 시간에 곱한다(작을수록 자주 돈다). */
         final double gapFactor;
-        /** 업무 방치로 훈계하는 의심 기준(기본 100). */
+        /** 업무 게이지 한도(기본 100). 게이지가 여기까지 차면 업무 방치로 곧장 불려 간다. 화면에 보인다. */
         final double idleThreshold;
-        /** 아무 잘못이 없어도 면담실로 데려갈 확률(점검할 때마다). */
-        final double innocentCallChance;
         /** 걸려도 한 사람당 한 번은 봐준다. */
         final boolean forgivesOnce;
 
-        Mood(double gapFactor, double idleThreshold, double innocentCallChance, boolean forgivesOnce) {
+        Mood(double gapFactor, double idleThreshold, boolean forgivesOnce) {
             this.gapFactor = gapFactor;
             this.idleThreshold = idleThreshold;
-            this.innocentCallChance = innocentCallChance;
             this.forgivesOnce = forgivesOnce;
         }
 

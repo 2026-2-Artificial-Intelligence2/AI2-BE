@@ -291,7 +291,6 @@ public class LobbySocket extends TextWebSocketHandler {
             "market", "%s 님이 주식하다 부장님께 불려 갔어요.",
             "messenger", "%s 님이 메신저를 하다 부장님께 불려 갔어요.",
             "idle", "%s 님이 일을 안 해서 부장님께 불려 갔어요.",
-            "mood", "%s 님이 기분 나쁜 부장님께 괜히 불려 갔어요.",
             "dance", "%s 님이 춤을 추다 부장님께 걸렸어요.");
 
     private record Leak(String player, int newsNumber, String text) {}
@@ -623,6 +622,34 @@ public class LobbySocket extends TextWebSocketHandler {
                 send(entry.getValue(), Map.of("type", "chat", "message", message));
             }
         }
+    }
+
+    /**
+     * 부장님 기분 때문에 업무 게이지 한도가 바뀌면 모두에게(혼자 하기 포함) 알린다.
+     * 기분은 숫자로 보여 주지 않지만, 판정 기준이 바뀌는 건 억울하지 않도록 분명히 알린다.
+     */
+    private void announceLimit(Lobby lobby) throws IOException {
+        double from = lobby.patrol.limitChangedFrom;
+        if (from < 0) return;
+        lobby.patrol.limitChangedFrom = -1;
+        int limit = (int) Math.round(lobby.patrol.limit);
+        String text;
+        if (limit < from) {
+            text = (lobby.patrol.mood == Boss.Mood.FURIOUS
+                    ? "부장님이 주식으로 크게 잃고 폭발 직전이에요! "
+                    : "부장님이 주식으로 잃어서 심기가 불편해요. ")
+                    + "업무 게이지 한도가 " + withRo(limit) + " 줄었어요. 일을 꾸준히 하면 괜찮아요.";
+        } else {
+            text = "부장님 기분이 좀 풀렸어요. 업무 게이지 한도가 " + withRo(limit) + " 늘었어요.";
+        }
+        for (var session : lobby.clients.values()) send(session, Map.of("type", "notice", "message", text));
+    }
+
+    /** 숫자에 조사 "(으)로"를 붙인다(60으로, 85로, 100으로). 끝자리가 받침 없거나 ㄹ이면 "로". */
+    static String withRo(int number) {
+        int last = number % 10;
+        boolean ro = last == 1 || last == 2 || last == 4 || last == 5 || last == 7 || last == 8 || last == 9;
+        return number + (ro ? "로" : "으로");
     }
 
     /** 방금 훈계로 불려 간 동료를 단체방에 사내 알림으로 알린다. 솔로 방에는 메신저가 없다. */
@@ -1022,6 +1049,7 @@ public class LobbySocket extends TextWebSocketHandler {
                     if (rooms.get(lobby.code) != lobby) return;
                     advanceMarket(lobby);
                     try {
+                        announceLimit(lobby);
                         announceMeetings(lobby);
                         for (var player : lobby.deskChanged) {
                             var client = lobby.clients.get(player);
@@ -1313,6 +1341,7 @@ public class LobbySocket extends TextWebSocketHandler {
                     Map.entry("step", lobby.patrol.step(seat)),
                     Map.entry("coughBeat", seat.coughBeat),
                     Map.entry("suspicion", (int) Math.round(seat.suspicion)),
+                    Map.entry("suspicionLimit", (int) Math.round(lobby.patrol.limit)),
                     Map.entry("colleagues", colleagues.entrySet().stream()
                             .filter(e -> !e.getKey().equals(entry.getKey())).map(Map.Entry::getValue).toList()),
                     Map.entry("micLevels", micLevels),

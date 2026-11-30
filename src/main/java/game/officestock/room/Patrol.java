@@ -42,8 +42,10 @@ final class Patrol {
     static final int SUSPICION_FAST_SECONDS = 40;
     static final double SUSPICION_PER_TASK = 20;
     static final double SUSPICION_MAX = 100;
-    /** 이 값을 넘는 순간 부장님 헛기침이 그 사람에게만 들린다. */
-    static final double SUSPICION_COUGH = 70;
+    /** 게이지가 한도의 이 비율을 넘는 순간 부장님 헛기침이 그 사람에게만 들린다(한도 100이면 70). */
+    static final double COUGH_RATIO = 0.7;
+    /** 기분이 풀려 한도가 다시 늘어나려면 이만큼(박자) 이어져야 한다. 기분이 경계에서 오락가락해도 알림이 쏟아지지 않는다. */
+    static final int LIMIT_RELAX_BEATS = 5;
     /** 훈계를 받고 나면 의심이 이 값으로 내려간다. */
     static final double SUSPICION_AFTER_MEETING = 30;
     /** 순찰 대상 가중치 = 1 + 의심/이 값. 0이면 1, 100이면 6. */
@@ -156,6 +158,11 @@ final class Patrol {
     private boolean returning;
     /** 부장님 기분. 방이 매 박자 부장님 손익으로 정해 준다. */
     Boss.Mood mood = Boss.Mood.NORMAL;
+    /** 지금 업무 게이지 한도. 기분이 나빠지면 곧바로 줄고, 풀리면 {@link #LIMIT_RELAX_BEATS} 뒤에 는다. */
+    double limit = SUSPICION_MAX;
+    /** 방금 한도가 바뀌었으면 바뀌기 전 값, 아니면 -1. 방이 모두에게 알리고 -1로 되돌린다. */
+    double limitChangedFrom = -1;
+    private long relaxSince = -1;
     /** 점심시간 등으로 부장님이 자리를 비웠는가. 비운 동안은 순찰·점검이 없고 의심도 오르지 않는다. */
     private boolean away;
     /** 마지막으로 진행한 순찰 박자. 클라이언트가 같은 박자의 발소리를 두 번 재생하지 않게 한다. */
@@ -200,6 +207,7 @@ final class Patrol {
 
     void advance(long tick) {
         beat = tick;
+        updateLimit(tick);
         for (Seat s : seats.values()) {
             if (s.view == View.MEETING && tick >= s.returnTick) s.view = View.WORK;
             if (!away && s.present && s.view != View.MEETING) raiseSuspicion(s, tick);
@@ -346,6 +354,35 @@ final class Patrol {
         return Math.max(3, (int) Math.round(base * mood.gapFactor));
     }
 
+    /** 기분에 맞춰 업무 게이지 한도를 맞춘다. 줄면 넘친 게이지는 한도로 깎인다(곧장 불려 간다). */
+    private void updateLimit(long tick) {
+        double wanted = mood.idleThreshold;
+        if (wanted >= limit) {
+            if (wanted == limit) {
+                relaxSince = -1;
+                return;
+            }
+            if (relaxSince < 0) relaxSince = tick;
+            if (tick - relaxSince < LIMIT_RELAX_BEATS) return;
+        }
+        relaxSince = -1;
+        double before = limit;
+        limit = wanted;
+        if (limitChangedFrom < 0) limitChangedFrom = before;
+        else if (limitChangedFrom == limit) limitChangedFrom = -1;   // 알리기 전에 제자리로 돌아왔다
+        for (var s : seats.values()) {
+            double was = s.suspicion;
+            s.suspicion = Math.min(limit, s.suspicion);
+            // 한도가 줄어 헛기침 선을 갑자기 넘은 사람에게도 경고한다.
+            if (limit < before && was < before * COUGH_RATIO && s.suspicion >= cough()) s.coughBeat = tick;
+        }
+    }
+
+    /** 헛기침이 나는 게이지 값. */
+    double cough() {
+        return limit * COUGH_RATIO;
+    }
+
     private void raiseSuspicion(Seat s, long tick) {
         double before = s.suspicion;
         for (int i = 0; i < BEAT_SECONDS; i++) {
@@ -353,14 +390,14 @@ final class Patrol {
             if (s.idleSeconds > SUSPICION_FAST_SECONDS) s.suspicion += 2;
             else if (s.idleSeconds > SUSPICION_GRACE_SECONDS) s.suspicion += 1;
         }
-        s.suspicion = Math.min(SUSPICION_MAX, s.suspicion);
-        if (before < SUSPICION_COUGH && s.suspicion >= SUSPICION_COUGH) s.coughBeat = tick;
+        s.suspicion = Math.min(limit, s.suspicion);
+        if (before < cough() && s.suspicion >= cough()) s.coughBeat = tick;
     }
 
-    /** 의심이 가득 찬 사람이 있으면 부장님이 순서를 기다리지 않고 곧장 간다(가장 높은 사람). */
+    /** 업무 게이지가 한도까지 찬 사람이 있으면 부장님이 순서를 기다리지 않고 곧장 간다(가장 높은 사람). */
     private UUID summoned() {
         UUID best = null;
-        double bestSuspicion = SUSPICION_MAX;
+        double bestSuspicion = limit;
         for (var e : seats.entrySet()) {
             var s = e.getValue();
             if (s.present && s.view != View.MEETING && s.suspicion >= bestSuspicion) {
@@ -436,12 +473,8 @@ final class Patrol {
                 justCalled.add(target);
             }
         } else if (seat != null && seat.present && seat.view == View.WORK
-                && seat.suspicion >= mood.idleThreshold) {
+                && seat.suspicion >= limit) {
             meeting(seat, tick, IDLE_MEETING_BEATS, "idle");
-            justCalled.add(target);
-        } else if (seat != null && seat.present && seat.view == View.WORK
-                && ThreadLocalRandom.current().nextDouble() < mood.innocentCallChance) {
-            meeting(seat, tick, IDLE_MEETING_BEATS, "mood");
             justCalled.add(target);
         }
         target = null;
