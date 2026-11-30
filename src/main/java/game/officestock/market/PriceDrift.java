@@ -34,6 +34,8 @@ final class PriceDrift {
     private int glideTicks;
     /** 천천히 반영되는 뉴스가 발표 순간 적정가에 바로 넣는 몫. 나머지는 glide로 나눠 넣는다. */
     static final double SLOW_NEWS_UPFRONT = 0.3;
+    /** 반대 방향 뉴스가 나오면 남아 있던 반대쪽 충격(과잉 반응 등)은 이만큼만 남는다. */
+    static final double BROKEN_IMPULSE_KEEP = 0.3;
 
     PriceDrift(long startPriceWon, double volatility) {
         this.fairWon = startPriceWon;
@@ -78,6 +80,7 @@ final class PriceDrift {
     Reaction onNews(double changePercent, boolean rumoredBefore, int slowTicks, RandomGenerator random) {
         double move = Math.log1p(changePercent / 100.0);
         rumorDrift = 0;
+        breakMomentum(move);
         if (slowTicks > 0) {
             fairWon = Math.clamp(fairWon * Math.exp(move * SLOW_NEWS_UPFRONT), minFair, maxFair);
             glide(move * (1 - SLOW_NEWS_UPFRONT), slowTicks);
@@ -94,6 +97,19 @@ final class PriceDrift {
             return Reaction.OVERSHOOT;
         }
         return Reaction.DIRECT;
+    }
+
+    /**
+     * 반대 방향 뉴스가 나오면 기세가 꺾인다: 아직 반영되지 않은 반대쪽 움직임(천천히 오르는 뉴스, 관련주 확산, 이유 없는 급등)은
+     * 버리고, 이미 쌓인 반대쪽 과잉 반응도 대부분 걷어 낸다. 이미 적정가에 들어간 몫은 그대로다.
+     */
+    private void breakMomentum(double move) {
+        if (move == 0) return;
+        if (glideLeft * move < 0) {
+            glideLeft = 0;
+            glideTicks = 0;
+        }
+        if (impulse * move < 0) impulse *= BROKEN_IMPULSE_KEEP;
     }
 
     /** 찌라시: 뉴스 발표까지 남은 틱 동안 조금씩 미리 움직인다. 가짜면 발표 후 저절로 되돌아간다. */
