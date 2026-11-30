@@ -207,6 +207,8 @@ public final class WorkDesk {
 
     // ── 특명 업무 ───────────────────────────────────────
     public boolean missionActive() { return mission != null; }
+    /** 지금 업무가 어려운 업무인가(특명 중이면 false). */
+    public boolean hardTask() { return hard && mission == null; }
     public boolean missionOffered() { return missionOfferUntil >= 0; }
     public int missionsDone() { return missionsDone; }
     public int missionsFailed() { return missionsFailed; }
